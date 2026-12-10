@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A3 · Manual &amp; Exploratory Testing</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a3" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track A · Foundations · Module A3</span>
+            <h1>Manual &amp; Exploratory Testing</h1>
+            <p class="lead">Chain auth tokens and session variables in HTTP clients, probe edge cases systematically, and export minimal reproducible bug reports.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Choose between <code>curl</code>, Bruno (<code>.bru</code>), and Postman using environment variables</li>
+                <li>Chain login tokens and headers (<code>X-Session-Id</code>, <code>Idempotency-Key</code>) cleanly</li>
+                <li>Explore pagination and <code>PUT</code> vs <code>PATCH</code> quirks and write a minimal repro</li>
+              </ul>
+              <p class="muted small">About 45 minutes · 5 checks · 1 hands-on step</p>
+            </div>
+            <aside class="notes"><p>Manual exploration finds subtle contract surprises before you lock them into automated suites in A4.</p></aside>
+          </section>
+
+          <!-- 2. 60-second recap from A2 -->
+          <section>
+            <span class="kicker">60-second recap · from A2</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="a3-recap" x-data="quiz(0)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">From TaskFlow's <code>/openapi.json</code> contract, which status &amp; error code proves a <code>done → in_progress</code> transition is properly blocked?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)"><code>422</code> with <code>INVALID_STATE_TRANSITION</code></button>
+                <button @click="pick(1)" :class="cls(1)"><code>200</code> with <code>"status": "in_progress"</code></button>
+                <button @click="pick(2)" :class="cls(2)"><code>404</code> with <code>TASK_NOT_FOUND</code></button>
+              </div>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 0"><strong>Right.</strong> Checking both <code>422</code> and <code>INVALID_STATE_TRANSITION</code> confirms the state machine rule holds.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1"><code>200</code> means the illegal state jump was allowed — that's the bug you want to catch.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2"><code>404</code> means the task ID doesn't exist in that session, not a state transition check.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from A2: contracts tell us both valid boundaries and rejected state transitions.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"Tasks API is broken!"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Unactionable bug ticket</span>
+                <pre class="xs"><code class="language-text" data-trim><script type="text/template">
+Title: Tasks API is broken
+Steps: I clicked Send and got an error.
+Attachment: cropped 200x80 screenshot showing "503"
+(No URL, no method, no curl, no headers, no X-Session-Id)
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="a3-hook" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Why does this bug ticket stall in triage?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Developers refuse to look at screenshots on principle</button>
+                  <button @click="pick(1)" :class="cls(1)">Without the endpoint, headers (like <code>X-Session-Id</code> / <code>X-Bug-Mode</code>), and body, devs can't reproduce it</button>
+                  <button @click="pick(2)" :class="cls(2)"><code>503</code> errors disappear if you take a smaller screenshot</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Screenshots help UI tickets, but APIs live on exact requests, headers, and payloads.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> An API bug report needs the exact request (<code>curl</code>), diagnostic headers, and expected vs. actual output.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">A tiny screenshot hides the request URL, method, headers, and full JSON error envelope.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Every exploratory session should end with either a green check or a copy-pasteable minimal curl repro.</p></aside>
+          </section>
+
+          <!-- 4. Concept + Mermaid flowchart LR + Go deeper client comparison -->
+          <section>
+            <section>
+              <span class="kicker">The idea</span>
+              <p class="analogy">Exploratory API testing is detective work with a notebook: chain your credentials once, probe the dark corners, and leave a crisp trail.</p>
+              <div class="cols">
+                <div class="small">
+                  <p><dfn data-term data-def="Simultaneous test design and execution: probing boundaries, headers, and edge workflows beyond scripted happy paths." tabindex="0">Exploratory testing</dfn> uncovers undocumented assumptions in live endpoints.</p>
+                  <p><dfn data-term data-def="Capturing a response value (like accessToken or task.id) into a variable and feeding it into later requests automatically." tabindex="0">Request chaining</dfn> eliminates manual token copy-pasting and keeps sessions isolated.</p>
+                </div>
+                <div class="mermaid">
+flowchart LR
+  A["Import /openapi.json"] --> B["Set BASE_URL & SESSION_ID"]
+  B --> C["Chain Login Token"]
+  C --> D["Explore negative cases"]
+  D --> E["Export minimal curl repro"]
+                </div>
+              </div>
+              <span class="go-deeper">Compare curl, Bruno, and Postman</span>
+              <aside class="notes"><p>Press ↓ to compare curl, Bruno (.bru files), and Postman for manual API work.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · API clients</span>
+              <h2>Choosing your exploratory client</h2>
+              <table class="ref">
+                <tr><th>Tool</th><th>Storage &amp; Git</th><th>Request chaining</th><th>Best fit</th></tr>
+                <tr><td><code>curl</code> / <code>curl.exe</code></td><td>Shell scripts / Markdown</td><td>Shell variables (<code>$TOKEN</code>)</td><td>Quick checks &amp; minimal bug repros</td></tr>
+                <tr><td>Bruno</td><td>Plain-text <code>.bru</code> files in Git</td><td>Built-in env vars &amp; post-response scripts</td><td>Offline, PR-reviewable team collections</td></tr>
+                <tr><td>Postman</td><td>Cloud sync / JSON export</td><td>Environments &amp; JS test scripts</td><td>Rich GUI &amp; shared API workspaces</td></tr>
+              </table>
+              <aside class="notes"><p>Bruno stores collections as plain-text .bru files right alongside your repo without requiring a cloud account.</p></aside>
+            </section>
+          </section>
+
+          <!-- 5. Side-by-side: Raw HTTP | Worked example (chaining login token) -->
+          <section>
+            <span class="kicker">Worked example · Request chaining</span>
+            <h2>Chain login token into task creation</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Raw HTTP</div>
+                <pre class="xs"><code class="language-http" data-trim><script type="text/template">
+POST /api/v1/auth/login HTTP/1.1
+Content-Type: application/json
+
+{"email":"alice@acme.test","password":"demo-alice-pass"}
+# → extract accessToken into $TOKEN
+
+POST /api/v1/tasks HTTP/1.1
+Authorization: Bearer <TOKEN>
+X-Session-Id: a3-explore
+Idempotency-Key: exp-create-1
+Content-Type: application/json
+
+{"title":"Probe idempotency","priority":"medium"}
+                </script></code></pre>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>X-Session-Id</dt><dd>Keeps your manual D1 rows isolated.</dd>
+                    <dt>Idempotency-Key</dt><dd>Replays the same <code>201</code> on retry.</dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example</div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+TOKEN=$(curl -s -X POST http://127.0.0.1:8787/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@acme.test","password":"demo-alice-pass"}' \
+  | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>console.log(JSON.parse(d).accessToken))')
+
+curl -i -X POST http://127.0.0.1:8787/api/v1/tasks \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Session-Id: a3-explore" \
+  -H "Idempotency-Key: exp-create-1" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Probe idempotency","priority":"medium"}'
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+$res = curl.exe -s -X POST http://127.0.0.1:8787/api/v1/auth/login `
+  -H "Content-Type: application/json" `
+  -d '{"email":"alice@acme.test","password":"demo-alice-pass"}' | ConvertFrom-Json
+$TOKEN = $res.accessToken
+
+curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
+  -H "Authorization: Bearer $TOKEN" `
+  -H "X-Session-Id: a3-explore" `
+  -H "Idempotency-Key: exp-create-1" `
+  -H "Content-Type: application/json" `
+  -d '{"title":"Probe idempotency","priority":"medium"}'
+                  </script></code></pre></div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>In Bruno or Postman, a post-response script sets env.setVar("TOKEN", res.body.accessToken) automatically.</p></aside>
+          </section>
+
+          <!-- 6. Blank: Idempotency-Key -->
+          <section>
+            <span class="kicker">Your turn · faded example</span>
+            <h2>Make <code>POST</code> retries safe</h2>
+            <div class="check" data-check="a3-blank" x-data="blank(['Idempotency-Key', 'idempotency-key'])">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Which HTTP request header makes retrying <code>POST /api/v1/tasks</code> safe so TaskFlow replays the original <code>201</code> response instead of creating duplicate tasks?</p>
+              <form class="blank-line" @submit.prevent="submit()">
+                -H "<input x-model="value" aria-label="HTTP header for safe POST retries" autocomplete="off" spellcheck="false" :disabled="passed" />: exp-create-1"
+                <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
+              </form>
+              <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> Sending the same <code>Idempotency-Key</code> inside your session replays the stored <code>201</code> task cleanly.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="result === 'wrong'">Not quite. Check the header name in Slide 5's HTTP decoder box.</p>
+            </div>
+            <aside class="notes"><p>Note that Idempotency-Key values are scoped per session and tenant in TaskFlow.</p></aside>
+          </section>
+
+          <!-- 7. Exploratory heuristics -->
+          <section>
+            <span class="kicker">Exploratory charters</span>
+            <h2>Four probes to run on any REST API</h2>
+            <div class="cols">
+              <ul class="small">
+                <li><strong>Pagination edges:</strong> probe <code>?page=1&amp;limit=1</code>, max <code>limit=50</code>, and out-of-bounds <code>limit=51</code>.</li>
+                <li><strong>Method contracts:</strong> compare <code>PUT</code> (requires every field) against <code>PATCH</code> (partial update).</li>
+                <li><strong>Retry safety:</strong> repeat a <code>POST</code> with the same <code>Idempotency-Key</code> and verify no duplicate IDs.</li>
+                <li><strong>Fault injection:</strong> toggle <code>X-Bug-Mode: flaky-503</code> to verify transient failure handling.</li>
+              </ul>
+              <div class="callout try">
+                <p><strong>Timebox your charter:</strong> spend 15 minutes per resource, log every surprise with its exact <code>curl</code> command, and turn confirmed bugs into regression tests.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Timeboxed charters stop exploratory sessions from wandering aimlessly while keeping curiosity high.</p></aside>
+          </section>
+
+          <!-- 8. Reflection: write a reproducible bug report for flaky-503 -->
+          <section>
+            <span class="kicker">Your turn · minimal bug report</span>
+            <h2>Draft a reproducible API bug report</h2>
+            <div class="check" data-check="a3-repro" x-data="reflect(15)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">TaskFlow returns <code>503 UPSTREAM_FLAKY</code> on odd requests when <code>X-Bug-Mode: flaky-503</code> is sent to <code>GET /api/v1/tasks</code>. Write a short reproducible bug report (include endpoint, headers, and expected vs. actual).</p>
+              <textarea x-model="text" aria-label="Your reproducible API bug report"></textarea>
+              <div class="reflect-row">
+                <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
+                <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="tried && !passed">Add a bit more detail: name the endpoint, key headers (<code>X-Session-Id</code>, <code>X-Bug-Mode</code>), and expected vs. actual status.</p>
+              <div class="model-answer" x-show="passed"><strong>One good report:</strong> Endpoint: <code>GET /api/v1/tasks</code> with <code>Authorization: Bearer $TOKEN</code>, <code>X-Session-Id: a3-repro</code>, and <code>X-Bug-Mode: flaky-503</code>. Expected: <code>200 OK</code> JSON list. Actual: attempt 1 returns <code>503 UPSTREAM_FLAKY</code>; attempt 2 returns <code>200 OK</code>.</div>
+            </div>
+            <aside class="notes"><p>Including exact headers and sanitized curl commands lets a teammate reproduce the bug in ten seconds.</p></aside>
+          </section>
+
+          <!-- 9. Hands-on: pagination + PUT vs PATCH -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 5 minutes</span>
+            <h2>Explore pagination &amp; <code>PUT</code> vs. <code>PATCH</code></h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Query <code>GET /api/v1/tasks?page=1&amp;limit=1</code> with <code>X-Session-Id: a3-handson</code>.</li>
+                <li>Send <code>{"status":"in_progress"}</code> via <code>PUT</code> on <code>tsk_acme_1</code> → expect <code>400</code>.</li>
+                <li>Send the same body via <code>PATCH</code> on <code>tsk_acme_1</code> → expect <code>200 OK</code>.</li>
+              </ol>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+curl -s "http://127.0.0.1:8787/api/v1/tasks?page=1&limit=1" \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson"
+
+curl -i -X PUT http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson" \
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+
+curl -i -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson" \
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -s "http://127.0.0.1:8787/api/v1/tasks?page=1&limit=1" `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson"
+
+curl.exe -i -X PUT http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson" `
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+
+curl.exe -i -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a3-handson" `
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal">{"items":[...],"pagination":{"page":1,"limit":1,"total":2}}
+PUT → <span class="ok">400 Bad Request</span> (requires all fields) · PATCH → <span class="ok">200 OK</span></div>
+              </div>
+            </div>
+            <aside class="notes"><p>Notice how limit=1 returns 1 item while total stays 2 for Acme's seeded tasks.</p></aside>
+          </section>
+
+          <!-- 10. Final check: hardcoded Bearer token committed to Git -->
+          <section>
+            <span class="kicker">Final check</span>
+            <h2>Spot the collection mistake</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Committed to Git</span>
+                <pre class="xs"><code class="language-text" data-trim><script type="text/template">
+# tasks-create.bru (committed to repo)
+headers {
+  Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c3JfYWxpY2UifQ.demo_sig
+  X-Session-Id: team-shared
+}
+                </script></code></pre>
+                <div class="callout warn"><p>Never commit live or hardcoded tokens to Bruno/Postman files in Git — and avoid sharing one <code>X-Session-Id</code>.</p></div>
+              </div>
+              <div class="check" data-check="a3-final" x-data="quiz(2)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">What breaks when a team commits a hardcoded Bearer token inside a Bruno or Postman collection?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Bruno refuses to send requests unless tokens are committed</button>
+                  <button @click="pick(1)" :class="cls(1)">Git automatically encrypts Bearer headers on push</button>
+                  <button @click="pick(2)" :class="cls(2)">It leaks credentials in Git history and fails once the token expires; use runtime <code>{{TOKEN}}</code> variables instead</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Bruno and Postman both support <code>{{TOKEN}}</code> environment variables populated at runtime.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Git stores plain text forever — secrets in commits remain exposed in history.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Chain login into a runtime variable (<code>{{TOKEN}}</code>) and keep secret env files out of Git.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>In A4, we turn these chained exploratory checks into automated Playwright TS and pytest suites.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Chain auth tokens into variables — never commit hardcoded Bearer tokens to Git</li>
+                  <li>Probe pagination bounds, <code>PUT</code> vs <code>PATCH</code>, and <code>Idempotency-Key</code> retries</li>
+                  <li>Attach minimal <code>curl</code> repros with headers and expected vs. actual output</li>
+                </ul>
+                <p class="small">Next up: <strong>A4 · Automated Functional Testing</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A3 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A3 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

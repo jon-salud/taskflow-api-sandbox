@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B4 · Tooling Landscape &amp; Selection</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="b4" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title + 2-question Skip Quiz -->
+          <section>
+            <section class="title-slide">
+              <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+              <span class="kicker">Track B · Practitioner · Module B4</span>
+              <h1>Tooling Landscape &amp; Selection</h1>
+              <p class="lead">Pick the leanest API testing stack that fits your team's language, Git workflow, and CI gates.</p>
+              <div class="objectives">
+                <strong>By the end you can:</strong>
+                <ul>
+                  <li>Compare manual, automated, contract, and load API tools objectively</li>
+                  <li>Match a minimal tool stack to your team's primary language and Git review workflow</li>
+                  <li>Justify trade-offs clearly without accumulating redundant tool bloat</li>
+                </ul>
+                <p class="muted small">About 20 minutes · 4 checks · already fluent in API tooling choices? Skip quiz ↓</p>
+              </div>
+              <span class="go-deeper">Already know API tooling? Skip quiz</span>
+              <aside class="notes"><p>Experienced practitioners can answer the 2-question skip quiz below to complete B4 without busywork.</p></aside>
+            </section>
+
+            <section>
+              <span class="kicker">Skip quiz · all right to skip</span>
+              <h2>Already choose API stacks fluently?</h2>
+              <div x-data="skipQuiz([1, 0])">
+                <div class="check">
+                  <p class="q">1 · Which manual API client stores collections as plain-text files inside Git with no mandatory cloud sync?</p>
+                  <div class="options">
+                    <button @click="pick(0, 0)" :class="cls(0, 0)">Postman Cloud Workspaces</button>
+                    <button @click="pick(0, 1)" :class="cls(0, 1)">Bruno (<code>.bru</code> files)</button>
+                    <button @click="pick(0, 2)" :class="cls(0, 2)">k6 load generator</button>
+                  </div>
+                </div>
+                <div class="check">
+                  <p class="q">2 · A TypeScript full-stack team already uses Playwright for browser E2E. Which automated API runner gives the lowest friction?</p>
+                  <div class="options">
+                    <button @click="pick(1, 0)" :class="cls(1, 0)">Playwright <code>APIRequestContext</code> in TypeScript</button>
+                    <button @click="pick(1, 1)" :class="cls(1, 1)">Spinning up a separate Java RestAssured repo</button>
+                    <button @click="pick(1, 2)" :class="cls(1, 2)">Manual clicks inside Scalar <code>/docs</code></button>
+                  </div>
+                </div>
+                <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>All right. B4 is complete.</strong> <a href="../index.html">Back to course map</a>.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="answered && !passed" x-text="missed(['Git-native manual client', 'team stack alignment'])"></p>
+              </div>
+              <aside class="notes"><p>Both answers must be right to test out of B4.</p></aside>
+            </section>
+          </section>
+
+          <!-- 2. 60-second recap from B3 -->
+          <section>
+            <span class="kicker">60-second recap · from B3</span>
+            <h2>Before we pick tools</h2>
+            <div class="check" data-check="b4-recap" x-data="quiz(0)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In Module B3, why is adding <code>continue-on-error: true</code> to a flaky CI API job an auto-fail practice?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">It turns failing release gates green so real regressions ship silently</button>
+                <button @click="pick(1)" :class="cls(1)">It blocks GitHub Actions from uploading log artifacts</button>
+                <button @click="pick(2)" :class="cls(2)">It forces every API client to run against production instead of Local Twin</button>
+              </div>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 0"><strong>Right.</strong> Good tooling means nothing if the CI gate masks failures. Always fail closed and triage root causes.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Artifacts still upload; the danger is hiding broken tests behind a green checkmark.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Target URLs depend on your config; <code>continue-on-error: true</code> silences job failures.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from B3: tool selection only pays off when wired into fail-closed CI gates.</p></aside>
+          </section>
+
+          <!-- 3. Concept + .ref API Testing Tooling Matrix -->
+          <section>
+            <span class="kicker">The landscape</span>
+            <h2>API Testing Tooling Matrix</h2>
+            <p class="analogy">Tooling is a chef's knife roll: one sharp tool per job beats five overlapping gadgets.</p>
+            <table class="ref">
+              <tr><th>Tool</th><th>Best job</th><th>Git &amp; CI fit</th><th>Watch out for</th></tr>
+              <tr><td><code>curl</code> / HTTPie</td><td>Quick terminal repros &amp; CI health polls</td><td>Shell snippets; zero setup</td><td>Hard to manage multi-step auth chains</td></tr>
+              <tr><td><strong>Bruno</strong></td><td>Exploratory &amp; shared manual collections</td><td>Plain-text <code>.bru</code> diffs in Git; offline-first</td><td>Smaller plugin ecosystem than Postman</td></tr>
+              <tr><td><strong>Postman</strong></td><td>GUI exploration for non-coding QA teams</td><td>Needs JSON export or paid team sync</td><td>Cloud secret sync risks &amp; noisy diffs</td></tr>
+              <tr><td><strong>Playwright API (TS)</strong></td><td>Automated suites for JS/TS web teams</td><td>Native TypeScript tests + trace/HTML report</td><td>Overkill if backend &amp; QA are pure Python</td></tr>
+              <tr><td><code>pytest</code> + <code>httpx</code></td><td>Automated suites for Python/data teams</td><td>Clean fixtures, async support, fast CI</td><td>Separate Node install if team is JS-only</td></tr>
+              <tr><td><strong>OpenAPI / Spectral</strong></td><td>Spec linting &amp; contract drift detection</td><td>Single CLI gate on <code>/openapi.json</code></td><td>Proves spec compliance, not business logic</td></tr>
+              <tr><td><strong>k6 (basics)</strong></td><td>Load, spike &amp; latency SLO verification</td><td>JS scripts in Git; threshold exit codes</td><td>Not meant for rich functional/auth matrices</td></tr>
+            </table>
+            <aside class="notes"><p>Every team needs coverage across manual exploration, functional/auth CI, and contract checks — load testing joins when traffic SLOs demand it.</p></aside>
+          </section>
+
+          <!-- 4. Side-by-side: Concept | Worked example -->
+          <section>
+            <span class="kicker">Concept · worked stacks</span>
+            <h2>Matching a lean stack to your team</h2>
+            <div class="cols">
+              <div>
+                <div class="col-title">Concept · Four selection rules</div>
+                <ul class="small">
+                  <li><strong>Match primary language:</strong> tests get reviewed and fixed faster when written in the team's daily stack.</li>
+                  <li><strong>Diffable in Git:</strong> collections, specs, and tests live beside app code in PRs.</li>
+                  <li><strong>Headless CI first:</strong> avoid GUI-only runners for your main PR gate.</li>
+                  <li><strong>One tool per layer:</strong> resist running two overlapping functional frameworks.</li>
+                </ul>
+                <div class="callout tip"><p>Start with <strong>3 pieces</strong>: manual client + automated runner + OpenAPI contract check.</p></div>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example · Two teams</div>
+                <div class="card small" style="padding: 10px 14px; margin-bottom: 10px">
+                  <strong>Team A · TypeScript Full-Stack (Next/Hono)</strong>
+                  <ul style="margin: 4px 0 0">
+                    <li>Manual: <code>curl</code> + <strong>Bruno</strong> (<code>.bru</code> in repo)</li>
+                    <li>CI Suite: <strong>Playwright API (TS)</strong> + <code>npm run verify</code></li>
+                    <li>Contract: <strong>Spectral</strong> + OpenAPI schema assertions</li>
+                  </ul>
+                </div>
+                <div class="card small" style="padding: 10px 14px">
+                  <strong>Team B · Python Backend + Manual QA</strong>
+                  <ul style="margin: 4px 0 0">
+                    <li>Manual: <strong>Bruno</strong> (or local Postman env, no cloud secrets)</li>
+                    <li>CI Suite: <code>pytest</code> + <code>httpx</code> fixtures</li>
+                    <li>Contract &amp; Load: OpenAPI validator + <strong>k6</strong> smoke thresholds</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Notice neither team installs four functional runners. Pick the runner devs will actually maintain.</p></aside>
+          </section>
+
+          <!-- 5. Decision guide: 4 layers + avoid sprawl -->
+          <section>
+            <span class="kicker">Architecture trade-offs</span>
+            <h2>One sharp tool per testing layer</h2>
+            <div class="cols">
+              <div>
+                <ol class="ladder">
+                  <li><strong>Explore</strong><span><code>curl</code> / Bruno — fast repros, headers, ad-hoc edge cases</span></li>
+                  <li><strong>Functional</strong><span>Playwright TS or <code>pytest</code>+<code>httpx</code> — CRUD, BOLA, state</span></li>
+                  <li><strong>Contract</strong><span>OpenAPI / Spectral — catch <code>schema-drift</code> pre-merge</span></li>
+                  <li class="last"><strong>Load</strong><span>k6 — run on schedule/staging for p95 latency SLOs</span></li>
+                </ol>
+              </div>
+              <div>
+                <div class="callout warn">
+                  <p><strong>Avoid tool sprawl &amp; leaky exports:</strong></p>
+                  <ul class="small">
+                    <li>Don't duplicate 100 functional assertions in both Postman Newman <em>and</em> Playwright/<code>pytest</code>.</li>
+                    <li>Never commit exported Postman environments with live tokens; use <code>.env.example</code> placeholders.</li>
+                    <li>Don't use UI browser E2E or k6 load scripts as a substitute for fast API contract tests.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>If a team already has Playwright or pytest in CI, putting API tests there eliminates context switching and extra build minutes.</p></aside>
+          </section>
+
+          <!-- 6. Check: b4-manual-pick -->
+          <section>
+            <span class="kicker">Check · trade-off scenario 1</span>
+            <h2>Pick the manual &amp; exploratory client</h2>
+            <div class="check" data-check="b4-manual-pick" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">A 6-person team explores TaskFlow locally. Company policy bans syncing API requests or tokens to third-party clouds, and developers want collection edits reviewed in Git PRs. Which pick fits best?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Postman synced to a cloud team workspace</button>
+                <button @click="pick(1)" :class="cls(1)">Bruno (<code>.bru</code> plain-text collections in Git) paired with <code>curl</code></button>
+                <button @click="pick(2)" :class="cls(2)">k6 JavaScript load scripts run manually for each request</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Cloud-synced workspaces violate the zero-cloud-sync policy and produce opaque diff workflows.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Bruno keeps plain-text <code>.bru</code> files right in Git with no cloud lock-in, and <code>curl</code> handles one-off terminal repros.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">k6 is built for load generation, not interactive request exploration or header inspection.</p>
+            </div>
+            <aside class="notes"><p>Plain-text collection files turn exploratory API scripts into reviewable repo artifacts.</p></aside>
+          </section>
+
+          <!-- 7. Check: b4-auto-pick -->
+          <section>
+            <span class="kicker">Check · trade-off scenario 2</span>
+            <h2>Pick the automated &amp; performance stack</h2>
+            <div class="check" data-check="b4-auto-pick" x-data="quiz(2)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Your backend is Python (FastAPI), QA already writes <code>pytest</code> fixtures, and you need to catch OpenAPI <code>schema-drift</code> on every PR plus verify 200 req/s burst latency before launch. Which stack is leanest?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Postman Newman CLI for functional tests, schema checks, and 200 req/s load</button>
+                <button @click="pick(1)" :class="cls(1)">Playwright browser UI tests clicking Scalar <code>/docs</code> 200 times per second</button>
+                <button @click="pick(2)" :class="cls(2)"><code>pytest</code> + <code>httpx</code> with OpenAPI schema validation for PRs, plus <code>k6</code> for the 200 req/s burst check</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Newman runs functional collections sequentially; it cannot drive 200 req/s load cleanly or leverage existing <code>pytest</code> fixtures.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Booting headless browsers for API load testing wastes CPU and measures browser rendering, not API throughput.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Aligning on <code>pytest</code> + <code>httpx</code> reuses team skills for PR gates, while <code>k6</code> handles dedicated burst load cleanly.</p>
+            </div>
+            <aside class="notes"><p>Match functional tests to the team's language and reach for k6 only for actual load/latency goals.</p></aside>
+          </section>
+
+          <!-- 8. Check: b4-own-words (reflect(15)) -->
+          <section>
+            <span class="kicker">Your turn · in your own words</span>
+            <h2>Design your team's API testing stack</h2>
+            <div class="check" data-check="b4-own-words" x-data="reflect(15)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Pick a manual client, an automated CI runner, and a contract check for your current (or target) team, and justify why each fits your team's language and review workflow.</p>
+              <textarea x-model="text" aria-label="Your chosen API testing stack and justification"></textarea>
+              <div class="reflect-row">
+                <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
+                <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="tried && !passed">Add a bit more rationale: aim for at least <span x-text="min"></span> words naming all three tools and why they fit.</p>
+              <div class="model-answer" x-show="passed"><strong>One good answer:</strong> For a TypeScript product team, we use <code>curl</code> and Bruno for manual exploration because <code>.bru</code> files diff cleanly in Git without cloud sync. Automated PR gates run in Playwright API (TS) alongside our UI tests, paired with OpenAPI/Spectral checks so schema drift fails before merge.</div>
+            </div>
+            <aside class="notes"><p>Your answer stays private in this browser. Keep this stack in mind for Module B5's capstone PR.</p></aside>
+          </section>
+
+          <!-- 9. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Pick one sharp tool per layer: manual, automated CI, contract, and (when needed) load</li>
+                  <li>Match your automated runner to the team's primary language (TS or Python)</li>
+                  <li>Prefer Git-reviewable, headless-friendly tools over cloud-locked or duplicated suites</li>
+                </ul>
+                <p class="small">Next up: <strong>B5 · Practitioner Capstone</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark B4 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>B4 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser. Ready for B5 · Practitioner Capstone.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

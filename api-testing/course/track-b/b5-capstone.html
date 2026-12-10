@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B5 · Practitioner Capstone</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="b5" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title slide -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track B · Practitioner · Module B5 · Capstone</span>
+            <h1>Practitioner Capstone</h1>
+            <p class="lead">Ship one CI-gated TaskFlow test PR on your fork and prove it catches injected faults.</p>
+            <div class="objectives">
+              <strong>By the end you have:</strong>
+              <ul>
+                <li>Built one option in Playwright (TS) or <code>pytest</code>+<code>httpx</code></li>
+                <li>Proven your suite fails under <code>X-Bug-Mode</code> and passes in CI with 0 critical errors</li>
+                <li>Unlocked a Self-Study Portfolio Summary linking to your own verified fork/PR</li>
+              </ul>
+              <p class="muted small">About 60 minutes · 1 check · brief: <a href="../labs/b5-capstone.md">labs/b5-capstone.md</a></p>
+            </div>
+            <div class="callout warn" style="margin-top: 10px">
+              <strong>Self-Study Non-Certifying Boundary:</strong> Completing Track B unlocks a Self-Study Portfolio Summary for your fork/PR; browser <code>localStorage</code> is never an internal security or compliance audit record.
+            </div>
+            <aside class="notes"><p>This capstone turns Track B security, contract, mocking, and CI gate concepts into one reproducible fork PR against the TaskFlow Local Twin.</p></aside>
+          </section>
+
+          <!-- 2. Three comparable Practitioner options -->
+          <section>
+            <span class="kicker">Choose one</span>
+            <h2>Three Practitioner options, same scope</h2>
+            <div class="cols three">
+              <div class="card">
+                <h3>1 · Security &amp; Authz Suite + CI Gate</h3>
+                <p class="small">Verify <code>401</code> unauthenticated, cross-tenant BOLA <code>403</code> (proven with <code>X-Bug-Mode: bola-bypass</code>), admin BFLA <code>403</code> on <code>/api/v1/admin/stats</code>, and zero secrets in GitHub Actions.</p>
+                <p class="small muted">Practises: B1 + B3</p>
+              </div>
+              <div class="card">
+                <h3>2 · Contract &amp; Isolation + CI Gate</h3>
+                <p class="small">Assert strict <code>/openapi.json</code> schema checks (proven with <code>X-Bug-Mode: schema-drift</code>), mock an external webhook dependency, and enforce the gate in CI.</p>
+                <p class="small muted">Practises: B2 + B3</p>
+              </div>
+              <div class="card">
+                <h3>3 · Dual-Track Reliability PR</h3>
+                <p class="small">Playwright TS or <code>pytest</code>+<code>httpx</code> suite covering CRUD, BOLA, <code>schema-drift</code>, and a <code>flaky-503</code> triage note in CI.</p>
+                <p class="small muted">Practises: Track A + B1–B4</p>
+              </div>
+            </div>
+            <p class="small muted" style="margin-top: 14px">Demo accounts only (no real secrets): <code>alice@acme.test</code>/<code>demo-alice-pass</code>, <code>admin@acme.test</code>/<code>demo-admin-pass</code>, <code>bob@globex.test</code>/<code>demo-bob-pass</code>.</p>
+            <aside class="notes"><p>Pick one option only. Each option takes about 60 minutes and exercises fault-proofing, test isolation, and non-bypassable CI execution.</p></aside>
+          </section>
+
+          <!-- 3. Definition of done -->
+          <section>
+            <span class="kicker">Definition of done</span>
+            <h2>Ready for your portfolio when…</h2>
+            <ul>
+              <li><strong>0 critical errors:</strong> every test and the GitHub Actions CI gate pass cleanly against the TaskFlow Local Twin</li>
+              <li><strong>Fault-proven:</strong> you triggered a real failure with <code>X-Bug-Mode</code> (<code>bola-bypass</code> or <code>schema-drift</code>) before restoring green</li>
+              <li><strong>Isolated &amp; clean:</strong> unique <code>X-Session-Id</code> per run and clean reset via <code>POST /api/v1/sandbox/reset</code></li>
+              <li><strong>Zero real secrets:</strong> synthetic demo accounts only; no tokens or <code>.dev.vars</code> committed</li>
+              <li><strong>Scoped PR:</strong> one option on your fork branch with a clear triage / verification note</li>
+            </ul>
+            <aside class="notes"><p>Verify every criterion yourself against the Local Twin and your fork's GitHub Actions run before marking B5 ready.</p></aside>
+          </section>
+
+          <!-- 4. Rubric -->
+          <section>
+            <span class="kicker">How it's evaluated</span>
+            <h2>Practitioner rubric</h2>
+            <table class="rubric">
+              <tr><th>Criterion</th><th>Not yet</th><th>Meets</th><th>Strong</th></tr>
+              <tr>
+                <td>Assertions &amp; Fault Proof</td>
+                <td>Happy path only, or skips proving failure with <code>X-Bug-Mode</code></td>
+                <td>0 critical errors; proves suite fails on <code>bola-bypass</code> or <code>schema-drift</code></td>
+                <td>Also verifies error envelopes (<code>400</code>/<code>401</code>/<code>403</code>/<code>422</code>) and idempotency</td>
+              </tr>
+              <tr>
+                <td>Isolation &amp; Secrets</td>
+                <td>Shared-state collisions or committed <code>.dev.vars</code> / tokens</td>
+                <td>Unique <code>X-Session-Id</code>, demo accounts, zero secrets in repo or CI logs</td>
+                <td>Automated reset + CI secret scan or local webhook mock</td>
+              </tr>
+              <tr>
+                <td>CI Gate &amp; Triage</td>
+                <td>Local-only run or swallows <code>503</code> errors via silent retries</td>
+                <td>Non-bypassable GitHub Actions job runs Local Twin and fails on regression</td>
+                <td>Clear PR note distinguishing product defect vs. <code>flaky-503</code></td>
+              </tr>
+            </table>
+            <p class="small">"Meets" on every row passes. "Not yet" means fix the gap in your fork PR before marking B5 complete.</p>
+            <aside class="notes"><p>Apply the same rubric whether you self-check your fork PR or ask a colleague to review it.</p></aside>
+          </section>
+
+          <!-- 5. Submit flow + b5-ready selfcheck() -->
+          <section>
+            <span class="kicker">Submit</span>
+            <h2>From your PR to your portfolio summary</h2>
+            <div class="cols">
+              <div class="mermaid">
+flowchart LR
+  A[Pick one option] --> B[Prove fault fails]
+  B --> C[Push fork PR + CI]
+  C -->|Not yet| A
+  C -->|0 critical errors| D[Portfolio summary]
+              </div>
+              <div class="check" data-check="b5-ready" x-data="selfcheck()">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Before marking B5 complete:</p>
+                <ul class="tick-list">
+                  <li><label><input type="checkbox" @change="tick()" /> <span>Fork PR CI passes with 0 critical errors</span></label></li>
+                  <li><label><input type="checkbox" @change="tick()" /> <span>Proved suite fails under <code>X-Bug-Mode</code></span></label></li>
+                  <li><label><input type="checkbox" @change="tick()" /> <span>Zero real secrets; synthetic demo accounts only</span></label></li>
+                  <li><label><input type="checkbox" @change="tick()" /> <span>Checked against every rubric row</span></label></li>
+                </ul>
+                <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Ready.</strong> Mark B5 complete on the next slide to unlock your Track B Portfolio Summary.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Your Self-Study Portfolio Summary links directly to your own verified fork or PR URL and records your self-check or reviewer name.</p></aside>
+          </section>
+
+          <!-- 6. Wrap-up + completion panel -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Track B complete</h2>
+                <ul class="small">
+                  <li>Mark B5 complete to unlock your Track B <strong>Self-Study Portfolio Summary</strong></li>
+                  <li>Link your own verified fork or PR as portfolio evidence</li>
+                  <li><strong>Boundary:</strong> Track B R3 topics (B1, B3) are self-study practice; browser <code>localStorage</code> is never a compliance or security audit record</li>
+                </ul>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark B5 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>B5 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Completing B5 unlocks the Track B Self-Study Portfolio Summary from the course map.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

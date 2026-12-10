@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B2 · Mocking, Isolation &amp; Contracts</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="b2" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title + optional Skip Quiz (R2 Track B) -->
+          <section>
+            <section class="title-slide">
+              <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+              <span class="kicker">Track B · Practitioner · Module B2</span>
+              <h1>Mocking, Isolation &amp; Contracts</h1>
+              <p class="lead">Stub noisy third-party dependencies, run real HTTP against the Local Twin, and catch breaking OpenAPI drift automatically.</p>
+              <div class="objectives">
+                <strong>By the end you can:</strong>
+                <ul>
+                  <li>Decide when to stub external third-party APIs vs. test against TaskFlow's Local Twin</li>
+                  <li>Assert strict response contracts (required keys, enums, types) from <code>/openapi.json</code></li>
+                  <li>Prove contract assertions fail when payloads change via <code>X-Bug-Mode: schema-drift</code></li>
+                </ul>
+                <p class="muted small">About 45 minutes · 5 checks · 1 hands-on step · already fluent in contract testing? Skip quiz ↓</p>
+              </div>
+              <span class="go-deeper">Already know contracts? Skip quiz</span>
+              <aside class="notes"><p>Experienced developers fluent in HTTP stubs and OpenAPI contract checks can use the skip quiz below.</p></aside>
+            </section>
+
+            <section>
+              <span class="kicker">Skip quiz · all right to skip</span>
+              <h2>Already know mocking &amp; contracts?</h2>
+              <div x-data="skipQuiz([1, 2])">
+                <div class="check">
+                  <p class="q">1 · When testing your TaskFlow workflow, which dependency should be stubbed rather than called live?</p>
+                  <div class="options">
+                    <button @click="pick(0, 0)" :class="cls(0, 0)">TaskFlow's <code>/api/v1/tasks</code> Local Twin endpoint</button>
+                    <button @click="pick(0, 1)" :class="cls(0, 1)">An external third-party payment or webhook provider you don't own</button>
+                    <button @click="pick(0, 2)" :class="cls(0, 2)">TaskFlow's <code>/openapi.json</code> specification endpoint</button>
+                  </div>
+                </div>
+                <div class="check">
+                  <p class="q">2 · TaskFlow renames <code>priority</code> to <code>urgency</code> and returns <code>pagination.total</code> as a string while keeping <code>200 OK</code>. What catches it?</p>
+                  <div class="options">
+                    <button @click="pick(1, 0)" :class="cls(1, 0)">Checking <code>res.status() === 200</code></button>
+                    <button @click="pick(1, 1)" :class="cls(1, 1)">A hand-written static mock returning the old <code>priority</code> field</button>
+                    <button @click="pick(1, 2)" :class="cls(1, 2)">Running contract assertions against the real Local Twin and <code>/openapi.json</code></button>
+                  </div>
+                </div>
+                <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>All right. B2 is complete.</strong> <a href="../index.html">Back to course map</a>.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="answered && !passed" x-text="missed(['what to mock', 'contract drift'])"></p>
+              </div>
+              <aside class="notes"><p>Both questions must be right to test out of B2.</p></aside>
+            </section>
+          </section>
+
+          <!-- 2. b2-recap: tests B1 -->
+          <section>
+            <span class="kicker">60-second recap · from B1</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="b2-recap" x-data="quiz(2)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In Module B1, why do we run our BOLA test once with <code>X-Bug-Mode: bola-bypass</code>, and where must signing secrets stay?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">To disable <code>403</code> checks in CI; commit secrets inside test fixtures</button>
+                <button @click="pick(1)" :class="cls(1)">To skip authentication; paste staging tokens into chat when debugging</button>
+                <button @click="pick(2)" :class="cls(2)">To prove our <code>403</code> test fails when tenant checks break; keep secrets in <code>.dev.vars</code> / CI Secrets</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>bola-bypass</code> is a negative-proof fault toggle, never a CI bypass, and committed secrets are an R3 auto-fail.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Never skip auth or paste real tokens into external tools or chat.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Just like <code>bola-bypass</code> proves BOLA tests can fail, today <code>schema-drift</code> will prove contract tests can fail.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from B1: negative-proof testing applies to contracts just as much as security.</p></aside>
+          </section>
+
+          <!-- 3. b2-hook: stale priority mock vs urgency (schema-drift) -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"Every mocked test passed — why did prod break?"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Mock drift hides a breaking change</span>
+                <pre class="xs"><code class="language-json" data-trim><script type="text/template">
+// Hand-written stub in unit suite (stale!)
+{ "id": "tsk_acme_1", "priority": "high", "total": 2 }
+
+// Real API under breaking change (schema-drift)
+{ "id": "tsk_acme_1", "urgency": "high", "total": "2" }
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="b2-hook" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">A downstream service renamed <code>priority</code> to <code>urgency</code>, yet your mocked test suite stayed green. Why?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">JSON parsers automatically alias <code>urgency</code> back to <code>priority</code></button>
+                  <button @click="pick(1)" :class="cls(1)">The suite asserted against a stale hand-written mock instead of the real Local Twin or <code>/openapi.json</code></button>
+                  <button @click="pick(2)" :class="cls(2)">HTTP converts <code>200 OK</code> into <code>422</code> whenever keys are renamed</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Clients throw <code>undefined</code> or <code>KeyError</code> when a field is renamed.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> A mock only echoes what you wrote last month — unless you sync mocks to <code>/openapi.json</code> and test the Local Twin.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">The server still returns <code>200 OK</code>; only strict contract checks catch the drift.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: over-mocking makes tests fast and green while real integrations silently break.</p></aside>
+          </section>
+
+          <!-- 4. Concept + Mermaid flowchart LR + <dfn> mock drift, contract testing -->
+          <section>
+            <span class="kicker">The idea</span>
+            <h2>Stub external edges, contract-test the core</h2>
+            <p class="analogy">A stale mock is like rehearsing with last year's menu — everything goes smoothly until the kitchen changes the dish.</p>
+            <div class="cols">
+              <div class="small">
+                <p><dfn data-term data-def="When a test stub's canned payload or status no longer matches the real provider's behavior, causing false-green tests." tabindex="0">Mock drift</dfn> happens when your stub freezes old fields while the real API changes.</p>
+                <p><dfn data-term data-def="Checking every request and response against a shared specification like /openapi.json for required keys, enums, and primitive types." tabindex="0">Contract testing</dfn> checks shape, enums, and types against <code>/openapi.json</code> on real runs.</p>
+              </div>
+              <div class="mermaid">
+flowchart LR
+  S["Test Suite"] -->|"HTTP stub"| M["3rd-Party Webhook / Payment"]
+  S -->|"Real HTTP + X-Session-Id"| T["TaskFlow Local Twin"]
+  T -->|"Verify schema"| O["/openapi.json"]
+              </div>
+            </div>
+            <aside class="notes"><p>Mock third-party services you don't control (payments, email webhooks), but hit TaskFlow's Local Twin for your own API.</p></aside>
+          </section>
+
+          <!-- 5. Side-by-side: Concept | Worked example (.tabset[data-group="lang"] ts | py) -->
+          <section>
+            <span class="kicker">Comparison · Concept | Worked example</span>
+            <h2>Assert strict TaskFlow contract fields</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Concept</div>
+                <ul class="small">
+                  <li><code>/openapi.json</code> requires <code>priority</code> in <code>["low","medium","high"]</code> and integer <code>pagination.total</code>.</li>
+                  <li>Under <code>X-Bug-Mode: schema-drift</code>, TaskFlow renames <code>priority</code> → <code>urgency</code> and returns <code>total</code> as a string (<code>"2"</code>).</li>
+                </ul>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>Enum check</dt><dd>Rejects renamed or unexpected values.</dd>
+                    <dt>Type check</dt><dd>Catches <code>"2"</code> (string) vs <code>2</code> (int).</dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example</div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts"><pre class="xs"><code class="language-typescript" data-trim data-line-numbers="1-3|5-9"><script type="text/template">
+const res = await request.get("/api/v1/tasks", { headers });
+expect(res.status()).toBe(200);
+const body = await res.json();
+
+expect(Number.isInteger(body.pagination.total)).toBe(true);
+for (const task of body.items) {
+  expect(["low", "medium", "high"]).toContain(task.priority);
+  expect(task).not.toHaveProperty("urgency");
+}
+                  </script></code></pre></div>
+                  <div data-tab-panel="py"><pre class="xs"><code class="language-python" data-trim data-line-numbers="1-3|5-8"><script type="text/template">
+res = client.get("/api/v1/tasks", headers=headers)
+assert res.status_code == 200
+body = res.json()
+
+assert isinstance(body["pagination"]["total"], int)
+for task in body["items"]:
+    assert task["priority"] in ("low", "medium", "high")
+    assert "urgency" not in task
+                  </script></code></pre></div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Notice how checking both the integer type of pagination.total and the priority enum catches schema-drift immediately.</p></aside>
+          </section>
+
+          <!-- 6. b2-blank: blank(['schema-drift']) -->
+          <section>
+            <span class="kicker">Your turn · faded example</span>
+            <h2>Simulate a breaking contract change</h2>
+            <div class="check" data-check="b2-blank" x-data="blank(['schema-drift'])">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Which <code>X-Bug-Mode</code> header value simulates a breaking contract change in TaskFlow (renaming <code>priority</code> to <code>urgency</code> and stringifying <code>total</code>)?</p>
+              <form class="blank-line" @submit.prevent="submit()">
+                headers["X-Bug-Mode"] = "<input x-model="value" aria-label="X-Bug-Mode header value for contract drift" autocomplete="off" spellcheck="false" :disabled="passed" />"
+                <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
+              </form>
+              <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>schema-drift</code> lets you prove your contract tests actually go red when fields or types break.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="result === 'wrong'">Not quite. Check the exact hyphenated header value shown on Slide 5 (two words, lowercase).</p>
+            </div>
+            <aside class="notes"><p>TaskFlow supports four bug modes: bola-bypass, schema-drift, flaky-503, and slow-response.</p></aside>
+          </section>
+
+          <!-- 7. b2-order: parsons -->
+          <section>
+            <span class="kicker">Check · put in order</span>
+            <h2>Order a drift-proof contract workflow</h2>
+            <script type="application/json" id="b2-order-lines">
+              [
+                "Fetch /openapi.json contract",
+                "Assert required keys & types on response",
+                "Run with X-Bug-Mode: schema-drift to prove test fails",
+                "Keep mocks synced to real OpenAPI schema"
+              ]
+            </script>
+            <div class="check" data-check="b2-order" x-data="parsons('b2-order-lines')">
+              <span class="badge" x-text="badge"></span>
+              <ol class="parsons" :class="{ checked }">
+                <template x-for="(it, i) in items" :key="it.id">
+                  <li :draggable="!passed" @dragstart="dragStart(i, $event)" @dragover.prevent="dragOver(i)" @dragend="dragEnd()"
+                      :class="checked ? (inPlace(i) ? 'in-place' : 'out-place') : ''">
+                    <span class="grip" aria-hidden="true">⠿</span>
+                    <span class="txt" x-text="it.t"></span>
+                    <button class="mv" data-d="-1" :disabled="passed || i === 0" @click="move(i, -1)" :aria-label="'Move up: ' + it.t">↑</button>
+                    <button class="mv" data-d="1" :disabled="passed || i === items.length - 1" @click="move(i, 1)" :aria-label="'Move down: ' + it.t">↓</button>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn" @click="check()" x-show="!passed">Check order</button>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="checked && !passed" x-text="correctCount + ' of ' + items.length + ' in the right place (green).'"></p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Well done.</strong> Start from <code>/openapi.json</code> → assert shape &amp; types → prove failure with <code>schema-drift</code> → keep any stubs synced.</p>
+            </div>
+            <aside class="notes"><p>Contract-first testing keeps both your live assertions and any external stubs aligned with one source of truth.</p></aside>
+          </section>
+
+          <!-- 8. Hands-on: compare normal GET /api/v1/tasks vs X-Bug-Mode: schema-drift -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 5 minutes</span>
+            <h2>Compare normal vs. <code>schema-drift</code> payloads</h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Ensure the Local Twin is running and reuse Alice's <code>TOKEN</code>.</li>
+                <li>Run <code>GET /api/v1/tasks</code> normally — confirm <code>"priority"</code> and integer <code>"total":2</code>.</li>
+                <li>Repeat with <code>X-Bug-Mode: schema-drift</code> — spot <code>"urgency"</code> and string <code>"total":"2"</code>.</li>
+              </ol>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+curl -s "http://127.0.0.1:8787/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: b2-handson"
+
+curl -s "http://127.0.0.1:8787/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: b2-handson" \
+  -H "X-Bug-Mode: schema-drift"
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -s "http://127.0.0.1:8787/api/v1/tasks" `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: b2-handson"
+
+curl.exe -s "http://127.0.0.1:8787/api/v1/tasks" `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: b2-handson" `
+  -H "X-Bug-Mode: schema-drift"
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal"><span class="ok">Normal:</span> {"items":[{"id":"tsk_acme_1",...,"priority":"high",...}],"pagination":{"page":1,"limit":20,"total":2}}
+<span class="dim">Drift: </span> {"items":[{"id":"tsk_acme_1",...,"urgency":"high",...}],"pagination":{"page":1,"limit":20,"total":"2"}}</div>
+              </div>
+            </div>
+            <aside class="notes"><p>Notice how both requests return HTTP 200. Without type and key assertions, this breaking change ships silently.</p></aside>
+          </section>
+
+          <!-- 9. Reference table: When to mock vs Local Twin vs Contract test -->
+          <section>
+            <span class="kicker">Decision matrix</span>
+            <h2>When to mock vs. run the Local Twin</h2>
+            <table class="ref">
+              <tr><th>Dependency</th><th>Test double or real?</th><th>Why</th></tr>
+              <tr><td>3rd-party payment / email webhook</td><td><strong>HTTP stub / mock</strong></td><td>External networks are slow, rate-limited, and charge per call</td></tr>
+              <tr><td>Your own REST API &amp; D1 SQLite</td><td><strong>Local Twin + <code>X-Session-Id</code></strong></td><td>Tests real routing, auth middleware, SQL constraints, and status codes</td></tr>
+              <tr><td>Payload fields, enums &amp; types</td><td><strong><code>/openapi.json</code> contract check</strong></td><td>Detects renamed keys and type drift immediately across services</td></tr>
+              <tr><td>Transient <code>503</code> / slow network</td><td><strong><code>X-Bug-Mode: flaky-503</code> / stub</strong></td><td>Verifies client retry &amp; timeout handling deterministically</td></tr>
+            </table>
+            <div class="callout tip"><p>Rule of thumb: <strong>mock external boundaries you don't own; run real HTTP against services you do own</strong>, backed by OpenAPI contract checks.</p></div>
+            <aside class="notes"><p>Over-mocking your own API turns integration tests into self-fulfilling unit tests.</p></aside>
+          </section>
+
+          <!-- 10. b2-final: trade-off on over-mocking vs testing against Local Twin -->
+          <section>
+            <span class="kicker">Final check</span>
+            <h2>Trade-off: over-mocking vs. Local Twin</h2>
+            <div class="check" data-check="b2-final" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Your team wants tests to run fast, so a teammate suggests mocking every <code>/api/v1/tasks</code> HTTP call instead of starting the Local Twin. What is the main risk?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Mocking makes tests run slower than calling real external payment gateways</button>
+                <button @click="pick(1)" :class="cls(1)">You hide real routing, authz, and <code>schema-drift</code> bugs while paying to maintain drifting stubs</button>
+                <button @click="pick(2)" :class="cls(2)">Playwright and <code>pytest</code> cannot assert JSON fields when using mocks</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Mocks are fast — speed isn't the problem; fidelity is.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Mocking your own API hides real middleware, SQL, and schema-drift regressions. Reserve stubs for external third-party edges.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Both frameworks can assert on mocked JSON, which is why stale mocks feel falsely reassuring.</p>
+            </div>
+            <aside class="notes"><p>Next in B3, we'll wire these contract and security checks into non-bypassable CI release gates.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up + completion panel -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Mock external third-party edges; run real HTTP against TaskFlow's Local Twin</li>
+                  <li>Validate required keys, enums, and primitive types against <code>/openapi.json</code></li>
+                  <li>Prove contract assertions go red using <code>X-Bug-Mode: schema-drift</code></li>
+                </ul>
+                <p class="small">Next up: <strong>B3 · CI/CD Gates &amp; Flakiness Triage</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark B2 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>B2 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

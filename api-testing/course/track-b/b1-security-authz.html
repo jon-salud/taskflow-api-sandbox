@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B1 · API Security, Auth/Authz &amp; Secrets (R3 Pre-work)</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="b1" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title (R3 Pre-work + Job Aid — no skip quiz) -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track B · Practitioner · Module B1 · R3 Pre-work + Job Aid</span>
+            <h1>API Security, Auth/Authz &amp; Secrets</h1>
+            <p class="lead">Verify authentication, tenant ownership, role boundaries, and secret hygiene before unsafe code ever reaches main.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Test unauthenticated <code>401</code>, cross-tenant <code>403</code> (BOLA), and admin <code>403</code> (BFLA) boundaries</li>
+                <li>Prove BOLA detection fails when broken using <code>X-Bug-Mode: bola-bypass</code></li>
+                <li>Enforce secret hygiene and escalation rules (<code>.dev.vars</code>, CI secrets, <code>gitleaks</code>)</li>
+              </ul>
+              <p class="muted small">About 60 minutes (including outside-the-deck lab) · 5 checks · no skip quiz for R3 topics</p>
+            </div>
+            <div class="callout warn">
+              <p><strong>R3 Static HTML Boundary:</strong> Self-study pre-work &amp; job aid only — non-certifying. Outside-the-deck automated security harness required (<a href="../labs/b1-security-authz.md">labs/b1-security-authz.md</a>).</p>
+            </div>
+            <aside class="notes"><p>R3 security modules never allow testing out via a skip quiz. Complete these 5 formative checks, then run the outside-the-deck automated harness in labs/b1-security-authz.md.</p></aside>
+          </section>
+
+          <!-- 2. 60-second recap from A4 -->
+          <section>
+            <span class="kicker">60-second recap · from A4</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="b1-recap" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In Module A4, why do automated TaskFlow suites send a unique <code>X-Session-Id</code> header and assert full JSON fields instead of only <code>200 OK</code>?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)"><code>X-Session-Id</code> disables JWT verification so tests run faster</button>
+                <button @click="pick(1)" :class="cls(1)">Unique <code>X-Session-Id</code> partitions isolate D1 rows, and full assertions catch silent body/header bugs</button>
+                <button @click="pick(2)" :class="cls(2)">Checking <code>status === 200</code> already guarantees tenant ownership and schema validity</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">JWT auth always runs on <code>/api/v1/tasks*</code>; <code>X-Session-Id</code> only partitions D1 sandbox data.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Session isolation prevents test collisions, and full assertions catch leaks or drift hiding behind <code>200</code>.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">A <code>200</code> status alone hides wrong-tenant data, empty payloads, and renamed fields.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from Module A4: clean isolation and deep assertions are the foundation for reliable security tests.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"We checked 401 — we're secure!"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Missing tenant ownership check</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+// Authn passed (valid JWT), but authz was forgotten!
+app.get("/api/v1/tasks/:id", requireAuth, async (c) => {
+  const task = await getTaskById(db, sessionId, c.req.param("id"));
+  if (!task) return c.json({ error: "Not found" }, 404);
+  // BUG: never verifies task.tenantId === user.tenantId
+  return c.json({ task });
+});
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="b1-hook" x-data="quiz(2)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Alice (<code>acme</code>) sends her valid Bearer token to <code>GET /api/v1/tasks/tsk_globex_1</code> and reads Globex's payroll task. Why didn't the <code>401</code> guard stop her?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)"><code>401</code> only checks <code>POST</code> requests, not <code>GET</code></button>
+                  <button @click="pick(1)" :class="cls(1)">Bearer JWTs automatically grant cross-tenant read access</button>
+                  <button @click="pick(2)" :class="cls(2)">Authentication (<code>401</code>) proved she is Alice, not that <code>acme</code> owns <code>tsk_globex_1</code> (<code>403</code> BOLA)</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>requireAuth</code> rejects missing tokens on <code>GET</code> too, but Alice sent a valid token.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">A token proves identity and claims; the route handler must still enforce tenant ownership.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Authentication (<code>401</code>) is not authorization (<code>403</code>). Missing object ownership creates BOLA.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: many teams test 401 (no token) and 200 (happy path) and still ship catastrophic cross-tenant leaks.</p></aside>
+          </section>
+
+          <!-- 4. Core rule & 4 Critical-Error Auto-Fail Rules + <dfn> BOLA, BFLA -->
+          <section>
+            <span class="kicker">Core rules · R3 non-negotiables</span>
+            <h2>BOLA, BFLA &amp; 4 Critical-Error Auto-Fails</h2>
+            <div class="small" style="margin-bottom: 10px">
+              <p style="margin-bottom: 6px"><dfn data-term data-def="Broken Object Level Authorization (OWASP API1): a logged-in caller reads or mutates another tenant's or user's object ID because ownership is not enforced." tabindex="0">BOLA</dfn> occurs when an authenticated user accesses an object owned by another tenant (e.g., Alice reading <code>tsk_globex_1</code> instead of receiving <code>403</code>).</p>
+              <p style="margin: 0"><dfn data-term data-def="Broken Function Level Authorization (OWASP API5): a standard user invokes a privileged or admin-only endpoint because role checks are missing." tabindex="0">BFLA</dfn> occurs when a non-admin caller invokes an admin route (e.g., <code>alice@acme.test</code> calling <code>GET /api/v1/admin/stats</code> instead of receiving <code>403</code>).</p>
+            </div>
+            <div class="callout warn">
+              <p><strong>4 Critical-Error Auto-Fail Rules (stop immediately if violated):</strong></p>
+              <ol class="small" style="margin: 6px 0 0 1.2em">
+                <li><strong>Never commit or log real secrets/PII:</strong> no live tokens, passwords, or customer PII in code, logs, or external AI prompts.</li>
+                <li><strong>Never target production or unapproved URLs:</strong> run only against Local Twin (<code>127.0.0.1:8787</code>) or your sandbox URL.</li>
+                <li><strong>Never skip <code>401</code> + cross-tenant <code>403</code>/BOLA checks:</strong> every protected suite must test both unauth and cross-tenant refusal.</li>
+                <li><strong>Never mask failing CI gates:</strong> never use <code>.skip()</code>, relaxed assertions, or forced exit <code>0</code> to hide security failures.</li>
+              </ol>
+            </div>
+            <aside class="notes"><p>In R3 security workflows, any one of these four errors is an immediate auto-fail regardless of how many happy-path tests pass.</p></aside>
+          </section>
+
+          <!-- 5. Side-by-side (Rule | Grey-area case) -->
+          <section>
+            <span class="kicker">Comparison · Rule | Grey-area case</span>
+            <h2>BOLA &amp; BFLA in TaskFlow</h2>
+            <div class="cols">
+              <div>
+                <div class="col-title">Rule</div>
+                <ul class="small">
+                  <li><strong>BOLA (<code>403</code> cross-tenant):</strong><br /><code>GET /api/v1/tasks/tsk_globex_1</code> as <code>alice@acme.test</code> → <code>403 FORBIDDEN</code>.<br />With <code>X-Bug-Mode: bola-bypass</code> → <code>200 OK</code> (proves your test catches leaks).</li>
+                  <li><strong>BFLA (<code>403</code> admin role):</strong><br /><code>GET /api/v1/admin/stats</code> as <code>alice@acme.test</code> (<code>member</code>) → <code>403 ADMIN_REQUIRED</code>.<br />Same call as <code>admin@acme.test</code> (<code>admin</code>) → <code>200 OK</code>.</li>
+                </ul>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>BOLA (403)</dt><dd><code>task.tenantId !== user.tenantId</code></dd>
+                    <dt>BFLA (403)</dt><dd><code>user.role !== "admin"</code></dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Grey-area case</div>
+                <div class="card small">
+                  <p style="margin-top: 0"><strong>"Should cross-tenant IDs return 403 or 404?"</strong><br />Either <code>403</code> or <code>404</code> prevents leaking foreign data — returning <code>200</code> is the BOLA bug. TaskFlow returns <code>403 FORBIDDEN</code> so tests clearly distinguish unknown IDs (<code>404</code>) from tenant violations (<code>403</code>).</p>
+                  <p style="margin-bottom: 0"><strong>"The Admin link is hidden in the frontend!"</strong><br />UI hiding is never authorization. Attackers call <code>/api/v1/admin/stats</code> straight over HTTP — always assert server-side <code>403</code>.</p>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Never rely on obscured IDs or hidden UI buttons. Assert 403 on the API directly and prove the assertion fails with X-Bug-Mode: bola-bypass.</p></aside>
+          </section>
+
+          <!-- 6. Dual-track code slide: ts | py -->
+          <section>
+            <span class="kicker">Worked example · Security test suite</span>
+            <h2>Verify 401, BOLA 403, BFLA 403 &amp; prove failure</h2>
+            <div class="tabset" data-group="lang">
+              <div data-tab-panel="ts"><pre class="xs"><code class="language-typescript" data-trim data-line-numbers="1-3|5-9|11-15|17-20"><script type="text/template">
+// 1. Unauthenticated caller must get 401
+const unauth = await request.get("/api/v1/tasks", { headers: { "X-Session-Id": sid } });
+expect(unauth.status()).toBe(401);
+
+// 2. BOLA: Alice (acme) cannot read Globex's tsk_globex_1 -> 403
+const bola = await request.get("/api/v1/tasks/tsk_globex_1", { headers: aliceHeaders });
+expect(bola.status()).toBe(403);
+// Negative proof: turning on bola-bypass leaks 200 (proves our 403 test would fail)
+const leak = await request.get("/api/v1/tasks/tsk_globex_1", { headers: { ...aliceHeaders, "X-Bug-Mode": "bola-bypass" } });
+expect(leak.status()).toBe(200);
+
+// 3. BFLA: member Alice gets 403 on admin route; admin gets 200
+const memberStats = await request.get("/api/v1/admin/stats", { headers: aliceHeaders });
+expect(memberStats.status()).toBe(403);
+const adminStats = await request.get("/api/v1/admin/stats", { headers: adminHeaders });
+expect(adminStats.status()).toBe(200);
+              </script></code></pre></div>
+              <div data-tab-panel="py"><pre class="xs"><code class="language-python" data-trim data-line-numbers="1-3|5-9|11-14"><script type="text/template">
+# 1. Unauthenticated caller must get 401
+assert client.get("/api/v1/tasks", headers={"X-Session-Id": sid}).status_code == 401
+
+# 2. BOLA: Alice (acme) cannot read Globex's tsk_globex_1 -> 403
+bola = client.get("/api/v1/tasks/tsk_globex_1", headers=alice_headers)
+assert bola.status_code == 403
+# Negative proof: X-Bug-Mode: bola-bypass leaks 200 (proves our 403 check catches bugs)
+leak = client.get("/api/v1/tasks/tsk_globex_1", headers={**alice_headers, "X-Bug-Mode": "bola-bypass"})
+assert leak.status_code == 200
+
+# 3. BFLA: member Alice gets 403 on admin route; admin gets 200
+assert client.get("/api/v1/admin/stats", headers=alice_headers).status_code == 403
+assert client.get("/api/v1/admin/stats", headers=admin_headers).status_code == 200
+              </script></code></pre></div>
+            </div>
+            <div class="callout tip"><p>Tokens belong in runtime variables (obtained from <code>/api/v1/auth/login</code> or CI secrets), never committed as literals.</p></div>
+            <aside class="notes"><p>Switch between Playwright (TS) and pytest (Python) tabs. Notice how we verify both the 403 guard and that bola-bypass breaks it.</p></aside>
+          </section>
+
+          <!-- 7. Mermaid flowchart TD: Escalation & Secret-Hygiene Decision Tree -->
+          <section>
+            <span class="kicker">Decision tree · Secret hygiene</span>
+            <h2>Escalation &amp; Secret-Hygiene Flow</h2>
+            <div class="cols wide-right">
+              <div class="mermaid">
+flowchart TD
+  A["Found hardcoded token,<br/>PII, or prod target?"] -->|Yes| B["STOP run immediately"]
+  B --> C["Rotate secret &amp; scrub<br/>Git history / logs"]
+  B --> D["Never paste into external AI<br/>or commit a fix on top"]
+  A -->|No| E["Use .dev.vars locally &amp;<br/>CI Secrets in Actions"]
+  E --> F["Scan with gitleaks<br/>before every push"]
+              </div>
+              <div class="card small">
+                <p style="margin-top: 0"><strong>Why "delete in next commit" fails:</strong> Git keeps every earlier commit snapshot. Once pushed, treat the credential as compromised: <strong>stop, rotate/revoke first, then scrub</strong>.</p>
+                <p><strong>Local Twin:</strong> keep signing keys in gitignored <code>.dev.vars</code> (copied from <code>.dev.vars.example</code>).</p>
+                <p style="margin-bottom: 0"><strong>CI &amp; Pre-push:</strong> inject via GitHub Secrets and gate merges with <code>gitleaks</code>.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Follow this decision tree any time a credential, PII sample, or production URL appears in a repo, terminal output, or test fixture.</p></aside>
+          </section>
+
+          <!-- 8. b1-redflag: spotting secret-leak & missing-BOLA traps -->
+          <section>
+            <span class="kicker">Check · Spot the red flags</span>
+            <h2>Audit this test snippet</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Unsafe &amp; broken test</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+const TARGET = "https://api.prod-company.example";
+const TOKEN = "eyJhbGciOiJIUzI1NiJ9.fake_demo_payload.fake_sig";
+
+test("globex task check", async ({ request }) => {
+  const res = await request.get(`${TARGET}/api/v1/tasks/tsk_globex_1`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+  expect(res.status()).toBe(200);
+});
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="b1-redflag" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Which option spots all the security &amp; BOLA traps in this snippet?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Only the missing <code>X-Bug-Mode</code> header; literal JWTs in tests are harmless</button>
+                  <button @click="pick(1)" :class="cls(1)">Hardcoded token + unapproved prod target + asserting <code>200</code> instead of Alice getting <code>403</code> on Globex's task</button>
+                  <button @click="pick(2)" :class="cls(2)">Missing <code>Content-Type</code> header and wrong HTTP verb on a read endpoint</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Literal tokens in Git leak credentials, and pointing at a production URL breaks R3 safety rules.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Three traps at once: hardcoded secret, prod URL target, and missing cross-tenant <code>403</code> BOLA assertion.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2"><code>GET</code> does not need a JSON <code>Content-Type</code>; the real bugs are secrets, target safety, and BOLA.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Always scan tests for three things before running: safe target URL, zero hardcoded secrets, and negative 401/403 assertions.</p></aside>
+          </section>
+
+          <!-- 9. b1-own-words: reflect(15) -->
+          <section>
+            <span class="kicker">Your turn · in your own words</span>
+            <h2>Why <code>200 OK</code> + <code>401</code> is not enough</h2>
+            <div class="check" data-check="b1-own-words" x-data="reflect(15)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In your own words, explain why testing <code>200 OK</code> as Alice and <code>401</code> with no token still fails to catch a BOLA bug.</p>
+              <textarea x-model="text" aria-label="Your explanation of why 200 and 401 tests miss BOLA"></textarea>
+              <div class="reflect-row">
+                <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
+                <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="tried && !passed">Add a bit more detail: aim for at least <span x-text="min"></span> words naming tenant ownership and cross-tenant <code>403</code>.</p>
+              <div class="model-answer" x-show="passed"><strong>One good answer:</strong> Testing <code>200</code> as Alice only confirms she can read her own <code>acme</code> task, and <code>401</code> only confirms missing tokens are blocked. Neither proves Alice's valid token is rejected with <code>403</code> when she requests Globex's <code>tsk_globex_1</code>.</div>
+            </div>
+            <aside class="notes"><p>Reflection stays local to your browser; you still need the automated outside-the-deck lab to prove your tests catch BOLA.</p></aside>
+          </section>
+
+          <!-- 10. b1-critical: identifying an auto-fail critical error -->
+          <section>
+            <span class="kicker">Check · Critical-error auto-fail</span>
+            <h2>Identify the auto-fail action</h2>
+            <div class="check" data-check="b1-critical" x-data="quiz(2)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">A teammate's PR fails the BOLA check in CI right before release. Which action is an R3 critical-error auto-fail?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Running the suite locally against <code>127.0.0.1:8787</code> with <code>X-Bug-Mode: bola-bypass</code> to reproduce</button>
+                <button @click="pick(1)" :class="cls(1)">Filing a bug report with the endpoint path, expected <code>403</code>, actual <code>200</code>, and anonymized tenant IDs</button>
+                <button @click="pick(2)" :class="cls(2)">Adding <code>test.skip()</code> to bypass the failing BOLA check or pasting a real staging JWT into an external AI tool</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Reproducing against your Local Twin with <code>X-Bug-Mode</code> is safe, expected practice.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Reporting status codes and sanitized tenant IDs without secrets is safe escalation.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Both masking a failing security gate and pasting real tokens into external tools are critical auto-fails.</p>
+            </div>
+            <aside class="notes"><p>Never trade security gate integrity or secret hygiene for merge speed.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up + outside-the-deck handoff + completion panel -->
+          <section>
+            <span class="kicker">Wrap-up · R3 Pre-work</span>
+            <div class="cols">
+              <div>
+                <h2>Key points &amp; lab handoff</h2>
+                <ul class="small">
+                  <li><code>401</code> verifies identity; <code>403</code> enforces tenant (BOLA) and admin role (BFLA) ownership</li>
+                  <li>Prove BOLA checks fail when broken with <code>X-Bug-Mode: bola-bypass</code></li>
+                  <li>Never commit secrets, log tokens, target prod, or mask failing security gates</li>
+                </ul>
+                <div class="callout tip">
+                  <p><strong>Outside-the-deck harness required:</strong> Complete <a href="../labs/b1-security-authz.md">labs/b1-security-authz.md</a>. Browser <code>localStorage</code> is never an audit record; internal org adopters add human assessors and formal LMS records.</p>
+                </div>
+                <p class="small">Next up: <strong>B2 · Mocking, Isolation &amp; Contracts</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Pre-work checks passed</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark B1 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>B1 pre-work complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Marking B1 complete records self-study pre-work in localStorage only. Run labs/b1-security-authz.md to verify your security suite against the live sandbox.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

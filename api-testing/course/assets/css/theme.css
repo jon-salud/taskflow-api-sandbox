@@ -1,0 +1,458 @@
+/* ==========================================================================
+   Course theme. Default palette: Studio Slate & Deep Teal. To rebrand, change the
+   tokens in :root and [data-theme="dark"] (--cert-brand / --cert-accent control the
+   always-light certificate, re-check WCAG contrast for every text/background pair)
+   and replace assets/img/logo.svg.
+   Contrast (WCAG AA) was checked for every text/background pair below:
+     light: --accent-text #0d665f on #fbfcfa = 6.62:1, body #2b393c = 11.64:1, buttons #fff on #0f766e = 5.47:1
+     dark:  --accent-text #45dec9 on #12171a = 10.78:1, body #c7d2d6 = 11.71:1, buttons #0c1d1c on #2dd4bf = 9.34:1
+   ========================================================================== */
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("../fonts/SourceSans3-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("../fonts/SourceSans3-Italic-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --brand: #0f766e;
+  --on-brand: #ffffff;
+
+  --bg: #fbfcfa;
+  --surface: #f2f5f4;
+  --surface-2: #e7eceb;
+  --border: #c7d1cf;
+  --text: #2b393c;
+  --text-muted: #536468;
+  --heading: #122023;
+  --accent-text: #0d665f;
+  --cert-brand: #0f766e;
+  --cert-accent: #0d665f;
+  --terminal-accent: #5eead4;
+  --mark: #0f766e; /* 5.32:1 on light bg: chart marks need 3:1 */
+
+  --ok: #1e743c;
+  --ok-bg: #e8f5ec;
+  --bad: #b42d2d;
+  --bad-bg: #fcebeb;
+  --info-bg: #eaf5f4;
+
+  --code-bg: #f2f5f4;
+  --code-text: #1f2d30;
+  --tok-keyword: #7a3e9d;
+  --tok-string: #0b6e4f;
+  --tok-number: #8a5a00;
+  --tok-title: #1f5fbf;
+  --tok-comment: #666666;
+  --tok-regexp: #b03030;
+  --tok-attr: #8a5a00;
+  --line-dim: 0.35;
+
+  --font: "Source Sans 3", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, "Liberation Mono", Menlo, monospace;
+  --radius: 10px;
+  --toolbar-h: 52px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 16px rgb(0 0 0 / 6%);
+}
+
+:root[data-theme="dark"] {
+  --brand: #2dd4bf;
+  --on-brand: #0c1d1c;
+
+  --bg: #12171a;
+  --surface: #1a2125;
+  --surface-2: #222b30;
+  --border: #39464d;
+  --text: #c7d2d6;
+  --text-muted: #93a3a9;
+  --heading: #f0f5f6;
+  --accent-text: #45dec9;
+  --mark: #2dd4bf;
+
+  --ok: #78dca0;
+  --ok-bg: #152e20;
+  --bad: #ff9494;
+  --bad-bg: #381c1e;
+  --info-bg: #152b2a;
+
+  --code-bg: #0e1316;
+  --code-text: #e4ecef;
+  --tok-keyword: #c678dd;
+  --tok-string: #98c379;
+  --tok-number: #e5c07b;
+  --tok-title: #61afef;
+  --tok-comment: #9aa0a6;
+  --tok-regexp: #e06c75;
+  --tok-attr: #e5c07b;
+  --line-dim: 0.3;
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+a { color: var(--accent-text); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+code, kbd, pre { font-family: var(--mono); }
+kbd {
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px;
+  padding: 0 0.35em; font-size: 0.85em; background: var(--surface);
+}
+
+/* ---------- Toolbar (course chrome around every deck) ---------- */
+.pwt-toolbar {
+  position: fixed; inset: 0 0 auto 0; height: var(--toolbar-h); z-index: 30;
+  display: flex; align-items: center; gap: 14px; padding: 0 20px;
+  background: var(--bg); border-bottom: 3px solid var(--brand);
+  font-size: 15px; line-height: 1.2;
+}
+.pwt-toolbar > a { display: inline-flex; align-items: center; flex-shrink: 0; }
+.pwt-toolbar .logo { height: 26px; width: auto; display: block; }
+.pwt-toolbar .crumb { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.pwt-toolbar .crumb a { color: var(--text-muted); text-decoration: none; font-size: 13px; }
+.pwt-toolbar .crumb strong { color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pwt-toolbar .spacer { flex: 1; }
+.track-dots { display: flex; gap: 5px; align-items: center; }
+.track-dots span {
+  width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--brand); display: block;
+}
+.track-dots span.done { background: var(--brand); }
+.track-dots span.current { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 35%, transparent); }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text); font-size: 13px; white-space: nowrap;
+}
+.toggles { display: flex; gap: 6px; }
+.toggle {
+  font: inherit; font-size: 13px; line-height: 1.2; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; cursor: pointer;
+}
+.toggle[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+
+/* ---------- Reveal stage ---------- */
+.pwt-stage { position: fixed; inset: var(--toolbar-h) 0 0 0; }
+.reveal { font-family: var(--font); font-size: 30px; color: var(--text); background: var(--bg); }
+.reveal .slides { text-align: left; }
+.reveal .slides section { height: 100%; }
+.reveal h1, .reveal h2, .reveal h3, .reveal h4 {
+  font-family: var(--font); color: var(--heading); text-transform: none; letter-spacing: -0.01em;
+  margin: 0 0 0.45em; line-height: 1.15;
+}
+.reveal h1 { font-size: 2.1em; font-weight: 750; }
+.reveal h2 { font-size: 1.45em; font-weight: 700; }
+.reveal h3 { font-size: 1.05em; font-weight: 700; }
+.reveal p, .reveal li { line-height: 1.4; }
+.reveal ul, .reveal ol { margin-left: 1.1em; }
+.reveal li + li { margin-top: 0.25em; }
+.reveal .kicker {
+  display: block; color: var(--accent-text); font-weight: 700; font-size: 0.6em;
+  text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.3em;
+}
+.reveal .lead { font-size: 1.1em; color: var(--text); }
+.reveal .muted { color: var(--text-muted); }
+.reveal .small { font-size: 0.72em; }
+.reveal .center { text-align: center; }
+.reveal .progress { height: 5px; color: var(--brand); }
+.reveal .controls { color: var(--brand); }
+.reveal .slide-number { background: transparent; color: var(--text-muted); font-family: var(--font); }
+
+/* Title slide */
+.reveal section.title-slide { display: flex !important; flex-direction: column; justify-content: center; }
+.reveal .title-slide .logo-lg { height: 56px; width: auto; margin: 0 0 0.8em; align-self: flex-start; }
+.title-slide .objectives { margin-top: 0.6em; font-size: 0.8em; }
+
+/* ---------- Layout helpers ---------- */
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+.cols > * { min-width: 0; } /* stop wide code from squeezing the other column */
+.cols.wide-right { grid-template-columns: 0.85fr 1.15fr; }
+.cols.three { grid-template-columns: repeat(3, 1fr); }
+.col-title {
+  font-size: 0.6em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); border-bottom: 2px solid var(--border); padding-bottom: 4px; margin-bottom: 10px;
+}
+.col-title.local, .col-title.accent { color: var(--accent-text); border-color: var(--brand); }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 18px; box-shadow: var(--shadow);
+}
+
+/* ---------- Code ---------- */
+.reveal pre {
+  position: relative; width: 100%; margin: 0; box-shadow: none; font-size: 0.6em; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--code-bg);
+}
+.reveal pre.tight { font-size: 0.52em; } /* long real excerpts */
+.reveal pre code { display: block; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; /* projectors can't scroll sideways */ max-height: 440px; padding: 14px 16px; background: var(--code-bg); color: var(--code-text); line-height: 1.45; }
+.reveal :not(pre) > code {
+  background: var(--surface-2); color: var(--heading); padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.88em;
+}
+.reveal .hljs-keyword, .reveal .hljs-built_in, .reveal .hljs-literal { color: var(--tok-keyword); }
+.reveal .hljs-string, .reveal .hljs-template-string { color: var(--tok-string); }
+.reveal .hljs-number { color: var(--tok-number); }
+.reveal .hljs-title, .reveal .hljs-title.function_, .reveal .hljs-title.class_ { color: var(--tok-title); }
+.reveal .hljs-comment { color: var(--tok-comment); font-style: italic; }
+.reveal .hljs-regexp { color: var(--tok-regexp); }
+.reveal .hljs-attr, .reveal .hljs-property, .reveal .hljs-variable { color: var(--tok-attr); }
+.reveal .hljs-subst { color: var(--code-text); }
+.reveal .hljs-meta { color: var(--tok-comment); }
+/* Line-by-line focus: dim the rest, keep the current lines at full strength */
+.reveal .hljs.has-highlights tr:not(.highlight-line) { opacity: var(--line-dim); }
+.reveal .hljs-ln-numbers { white-space: nowrap; color: var(--text-muted); padding-right: 12px; user-select: none; }
+
+/* Excerpt from the real repo */
+.excerpt { margin: 0; }
+.excerpt figcaption {
+  font-family: var(--mono); font-size: 0.45em; color: var(--text-muted); margin-top: 6px;
+  display: flex; gap: 8px; align-items: center;
+}
+.excerpt figcaption::before { content: "📄"; }
+
+/* Bad code: clearly marked, so it is never copied by mistake */
+.bad-code pre { border-color: var(--bad); border-left-width: 5px; }
+.bad-code .label { color: var(--bad); font-weight: 700; font-size: 0.6em; }
+
+/* ---------- Callouts ---------- */
+.callout {
+  border-left: 5px solid var(--brand); background: var(--info-bg); border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 10px 14px; font-size: 0.72em; margin: 14px 0 0;
+}
+.callout > :first-child { margin-top: 0; }
+.callout > :last-child { margin-bottom: 0; }
+.callout.tip::before { content: "💡 Tip  "; font-weight: 700; }
+.callout.warn { border-color: var(--bad); background: var(--bad-bg); }
+.callout.warn::before { content: "⚠️ Common mistake  "; font-weight: 700; }
+.callout.try { border-color: var(--ok); background: var(--ok-bg); }
+.callout.try::before { content: "🧪 Try it  "; font-weight: 700; }
+.callout.deeper::before { content: "🔍 Go deeper  "; font-weight: 700; }
+/* Top right, level with the kicker: the bottom right is taken by Reveal's arrows and the "Explain more" bar */
+.go-deeper {
+  position: absolute; right: 0; top: 0; font-size: 0.55em; color: var(--accent-text); font-weight: 700;
+}
+.go-deeper::after { content: " ↓"; }
+.analogy {
+  font-size: 1.05em; font-weight: 600; color: var(--heading); margin: 0 0 0.5em;
+}
+.analogy::before { content: "🧭 "; }
+
+/* TypeScript decoder: switched off with the "TS notes" toggle */
+.ts-decoder {
+  border: 1px dashed var(--border); border-radius: var(--radius); padding: 8px 12px; margin-top: 12px;
+  font-size: 0.62em; background: var(--bg);
+}
+.ts-decoder::before { content: var(--decoder-title, "🔤 Syntax decoder"); display: block; font-weight: 700; color: var(--accent-text); margin-bottom: 2px; }
+.ts-decoder dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
+.ts-decoder dt { font-family: var(--mono); color: var(--heading); }
+.ts-decoder dd { margin: 0; }
+html.no-ts .ts-decoder, html.no-ts .ts-only { display: none !important; }
+
+/* Glossary term */
+dfn[data-term] {
+  font-style: normal; border-bottom: 2px dotted var(--brand); cursor: help; position: relative;
+}
+dfn[data-term]:hover::after, dfn[data-term]:focus::after {
+  content: attr(data-def); position: absolute; left: 0; top: calc(100% + 6px); z-index: 20;
+  width: max-content; max-width: 420px; padding: 8px 12px; border-radius: 8px;
+  background: var(--heading); color: var(--bg); font-size: 18px; font-weight: 400; line-height: 1.35;
+  white-space: normal; box-shadow: var(--shadow);
+}
+
+/* ---------- OS tabs & generic tab sets ---------- */
+.os-tabs, .tabset { font-size: 1em; }
+.os-tabs [role="tablist"], .tabset [role="tablist"] { display: flex; gap: 4px; margin-bottom: -1px; }
+.os-tabs [role="tab"], .tabset [role="tab"] {
+  font: inherit; font-size: 0.55em; padding: 4px 12px; cursor: pointer; color: var(--text-muted);
+  background: transparent; border: 1px solid transparent; border-radius: 8px 8px 0 0;
+}
+.os-tabs [role="tab"][aria-selected="true"], .tabset [role="tab"][aria-selected="true"] {
+  color: var(--heading); background: var(--code-bg); border-color: var(--border); border-bottom-color: var(--code-bg); font-weight: 700;
+}
+.os-tabs pre, .tabset pre { border-top-left-radius: 0; }
+.os-tabs [hidden], .tabset [hidden] { display: none !important; }
+/* A tab panel that's prose rather than code (e.g. "Android: open Settings → …") */
+.tab-note { font-size: 0.62em; background: var(--code-bg); border: 1px solid var(--border); border-radius: 0 8px 8px 8px; padding: 10px 14px; }
+
+/* ---------- Checks: quiz, blank, parsons ---------- */
+.check {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 18px; font-size: 0.75em; position: relative;
+}
+.check + .check { margin-top: 14px; }
+.check .q { font-weight: 700; color: var(--heading); margin: 0 0 10px; padding-right: 70px; /* clear the badge */ }
+.check .badge {
+  position: absolute; top: 10px; right: 14px; font-size: 0.75em; color: var(--text-muted);
+}
+.check.passed { border-color: var(--ok); }
+.check.passed .badge { color: var(--ok); font-weight: 700; }
+.options { display: grid; gap: 8px; }
+.options button {
+  font: inherit; text-align: left; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
+.options button:hover { border-color: var(--brand); }
+.options button.right { border-color: var(--ok); background: var(--ok-bg); }
+.options button.wrong { border-color: var(--bad); background: var(--bad-bg); }
+.feedback { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 0.95em; }
+.feedback.right { background: var(--ok-bg); color: var(--text); border-left: 4px solid var(--ok); }
+.feedback.wrong { background: var(--bad-bg); color: var(--text); border-left: 4px solid var(--bad); }
+.feedback strong:first-child { color: var(--heading); }
+
+.btn {
+  font: inherit; font-weight: 700; cursor: pointer; border-radius: 8px; padding: 8px 16px;
+  background: var(--brand); color: var(--on-brand); border: 1px solid var(--brand);
+}
+.btn.secondary { background: transparent; color: var(--text); border-color: var(--border); font-weight: 600; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.blank-line { font-family: var(--mono); font-size: 0.9em; line-height: 1.6; }
+.blank-line input {
+  font: inherit; width: 9em; padding: 2px 6px; border-radius: 6px; border: 2px solid var(--brand);
+  background: var(--bg); color: var(--heading);
+}
+
+.parsons { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.parsons li {
+  display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; margin: 0;
+  background: var(--bg); border: 1px solid var(--border); cursor: grab; font-family: var(--mono); font-size: 0.9em;
+}
+.parsons li .grip { color: var(--text-muted); user-select: none; }
+.parsons li .txt { flex: 1; }
+.parsons li .mv { font: inherit; font-size: 0.85em; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.parsons.checked li.in-place { border-color: var(--ok); }
+.parsons.checked li.out-place { border-color: var(--bad); }
+
+/* ---------- Bar chart (stat-style, direct labels, single hue) ---------- */
+/* Label column as wide as the widest label (subgrid keeps every row's columns aligned) */
+.bars { display: grid; grid-template-columns: max-content 1fr 4em; column-gap: 10px; row-gap: 8px; font-size: 0.62em; }
+.bars .row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.bars .row code { font-size: 0.95em; white-space: nowrap; }
+.bars .track { height: 20px; }
+.bars .fill { height: 100%; background: var(--mark); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bars .row:hover .fill { filter: brightness(1.12); }
+.bars .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--heading); font-weight: 700; }
+
+/* Priority ladder */
+.ladder { list-style: none; margin: 0; padding: 0; counter-reset: rung; font-size: 0.7em; }
+.ladder li {
+  counter-increment: rung; display: grid; grid-template-columns: 2.2em 11em 1fr; align-items: baseline; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--border); margin: 0;
+}
+.ladder li::before {
+  content: counter(rung); font-weight: 800; color: var(--on-brand); background: var(--brand);
+  border-radius: 50%; width: 1.6em; height: 1.6em; display: grid; place-items: center; font-size: 0.9em;
+}
+.ladder li.last::before { background: var(--text-muted); color: var(--bg); }
+
+/* Mermaid */
+.reveal .mermaid { display: flex; justify-content: center; font-size: 18px; }
+.reveal .mermaid svg { max-height: 360px; }
+
+/* ---------- Self-paced mode: speaker notes become "Explain more" ---------- */
+details.explain { display: none; }
+/* Content taller than the slide scrolls instead of being cut off (the audit still flags it, so decks get trimmed). */
+.reveal .slides section.present:not(.stack) { overflow-y: auto; overflow-x: hidden; box-sizing: border-box; scrollbar-width: none; }
+.reveal .slides section::-webkit-scrollbar { display: none; }
+/* Shown by course.js only when the current slide has real content below */
+.reveal .scroll-cue {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 4px; z-index: 21; pointer-events: auto;
+  font: inherit; font-size: 0.5em; font-weight: 700; padding: 4px 14px; border-radius: 999px; cursor: pointer;
+  color: var(--accent-text); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.reveal .scroll-cue[hidden] { display: none; }
+html.mode-self .reveal .scroll-cue { bottom: 46px; } /* above "Explain more" */
+/* Self-paced: room at the bottom of every slide for the shared "Explain more" bar */
+html.mode-self .reveal .slides > section:not(.stack), html.mode-self .reveal .slides > section.stack > section { padding-bottom: 52px; box-sizing: border-box; }
+html.mode-self details.explain:not([hidden]) {
+  display: block; position: absolute; left: 0; right: 0; bottom: -8px; z-index: 20; /* above the current slide (Reveal: 11) */ pointer-events: auto; /* .slides has pointer-events: none */
+  font-size: 0.6em; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+html.mode-self details.explain summary {
+  cursor: pointer; padding: 6px 14px; font-weight: 700; color: var(--accent-text); list-style: none;
+}
+html.mode-self details.explain summary::before { content: "▸ "; }
+html.mode-self details.explain[open] summary::before { content: "▾ "; }
+html.mode-self details.explain .body { padding: 0 16px 12px; max-height: 260px; overflow: auto; }
+html.mode-self .present-only { display: none !important; }
+html:not(.mode-self) .self-only { display: none !important; }
+
+/* Completion panel */
+.complete-panel { text-align: center; }
+.complete-panel .big { font-size: 2.4em; line-height: 1; color: var(--accent-text); }
+.complete-panel .stats { display: flex; justify-content: center; gap: 36px; margin: 18px 0; }
+.complete-panel .stat b { display: block; font-size: 1.6em; color: var(--heading); }
+.complete-panel .stat span { font-size: 0.6em; color: var(--text-muted); }
+
+/* Toast */
+.pwt-toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 40;
+  background: var(--heading); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 16px;
+  box-shadow: var(--shadow); opacity: 0; transition: opacity 0.2s; pointer-events: none;
+}
+.pwt-toast.show { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* ---------- Mock terminal output ("You should see this"), always dark like a real terminal ---------- */
+.terminal, .reveal pre.terminal {
+  background: #141414; color: #dcdcdc; border: 1px solid #3a3a3a; border-radius: var(--radius);
+  font-family: var(--mono); font-size: 0.46em; line-height: 1.5; padding: 10px 14px; margin-top: 12px;
+  white-space: pre; overflow-x: auto;
+}
+.terminal::before, .reveal pre.terminal::before {
+  content: "You should see something like this"; display: block; font-family: var(--font); font-weight: 700;
+  color: var(--terminal-accent); font-size: 1.05em; margin-bottom: 4px; white-space: normal;
+}
+.terminal .ok { color: #7fd49b; }
+.terminal .dim { color: #a3a3a3; }
+
+/* Code size modifiers */
+.reveal pre.xs { font-size: 0.43em; }
+.reveal pre.wrap code { white-space: pre-wrap; word-break: break-all; }
+
+/* Code inside small text keeps a readable size; extra-small excerpts may run taller */
+.reveal .small pre { font-size: 0.75em; }
+.reveal pre.xs code { max-height: 540px; }
+
+/* Reference table (key · value · notes) */
+.reveal table.ref { font-size: 0.56em; border-collapse: collapse; width: 100%; }
+.reveal table.ref th, .reveal table.ref td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.reveal table.ref th { color: var(--text-muted); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* Links styled as buttons (e.g. "Back to course map"): links are inline by default, so their padding
+   overlaps the text below. Make them real boxes and drop Reveal's link underline/colour. */
+.reveal a.btn {
+  display: inline-block; text-decoration: none; color: var(--on-brand); line-height: 1.2; margin-top: 0.3em;
+}
+.reveal a.btn.secondary { color: var(--text); }
+.reveal a.btn:hover { text-decoration: none; filter: brightness(1.06); }
+.complete-panel > p:last-child { margin-top: 1em; }
+
+/* ---------- Reflection and self-check list ---------- */
+.reveal .check textarea {
+  width: 100%; min-height: 4.5em; font: inherit; font-size: 1em; line-height: 1.4; padding: 8px 12px;
+  border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--heading); resize: vertical;
+}
+.reveal .check textarea:focus-visible { border-color: var(--brand); outline: 2px solid var(--brand); }
+.reveal .check .reflect-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 0.9em; }
+.reveal .check .model-answer { margin-top: 10px; font-size: 0.95em; border-left: 4px solid var(--ok); padding: 6px 12px; background: var(--surface); }
+.reveal .check .tick-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.reveal .check .tick-list li { margin: 0 0 6px; }
+.reveal .check .tick-list label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.reveal .check .tick-list input { width: 1.3em; height: 1.3em; margin-top: 0.1em; accent-color: var(--brand); flex-shrink: 0; }
+/* ---------- Rubric (capstone, role-play observer) ---------- */
+.reveal table.rubric { font-size: 0.58em; border-collapse: collapse; width: 100%; margin-bottom: 16px; }
+.reveal table.rubric th, .reveal table.rubric td { border: 1px solid var(--border); padding: 6px 10px; vertical-align: top; text-align: left; }
+.reveal table.rubric th { background: var(--surface-2); color: var(--heading); }
+.reveal table.rubric td:first-child { font-weight: 700; color: var(--heading); }

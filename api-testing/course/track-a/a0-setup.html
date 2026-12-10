@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A0 · Sandbox Setup & Sanity Test</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a0" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track A · Foundations · Module A0</span>
+            <h1>Sandbox Setup &amp; Sanity Test</h1>
+            <p class="lead">Start the TaskFlow API sandbox and prove its auth, isolation, and bug-mode toggles work before writing your first test.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Start the TaskFlow Local Twin on <code>127.0.0.1:8787</code> (or point at a hosted Cloudflare URL)</li>
+                <li>Sanity-test <code>/health</code>, <code>401</code> rejection, Bearer login, and <code>X-Session-Id</code> isolation</li>
+                <li>Prove fault detection works with <code>X-Bug-Mode: bola-bypass</code> and run the 12-check verifier</li>
+              </ul>
+              <p class="muted small">About 20 minutes · 3 checks · already sanity-tested? Jump to Slide 9 and tick the checklist.</p>
+            </div>
+            <aside class="notes"><p>Every later module runs against this TaskFlow sandbox. Never test against production or shared employer staging.</p></aside>
+          </section>
+
+          <!-- 2. Overview -->
+          <section>
+            <span class="kicker">Overview</span>
+            <h2>What you need, and how you'll prove it works</h2>
+            <table class="ref">
+              <tr><th>Piece</th><th>Why you need it</th><th>Proof it works</th></tr>
+              <tr><td>TaskFlow Sandbox</td><td>Local Twin (<code>127.0.0.1:8787</code>) or hosted Cloudflare Workers URL</td><td><code>GET /health</code> returns <code>200 ok</code> &amp; <code>/docs</code> loads</td></tr>
+              <tr><td><code>curl</code> / <code>curl.exe</code></td><td>Fast raw HTTP sanity checks from your terminal</td><td><code>curl -i .../api/v1/tasks</code> returns <code>401</code></td></tr>
+              <tr><td>Node.js 20+</td><td>Runs Wrangler Local Twin and the 12-check verifier</td><td><code>npm run verify</code> prints <code>12/12</code> passed</td></tr>
+              <tr><td>Bruno / Postman <em>(optional)</em></td><td>Visual exploratory client for Module A3</td><td>Imports <code>/openapi.json</code> cleanly</td></tr>
+            </table>
+            <div class="callout tip"><p>Using a hosted Cloudflare Workers URL? Skip the Local Twin startup on Slide 3 and swap <code>http://127.0.0.1:8787</code> for your Workers URL in Slides 4–6.</p></div>
+            <aside class="notes"><p>Beginners: you only need Node + curl for A0 and A1. You'll add Playwright TS or pytest later in A4.</p></aside>
+          </section>
+
+          <!-- 3. Start Local Twin (+ Go deeper if it fails) -->
+          <section>
+            <section>
+              <span class="kicker">Step 1 · Local Twin</span>
+              <h2>Start the TaskFlow sandbox</h2>
+              <div class="cols wide-right">
+                <ol class="small">
+                  <li>Open a terminal inside <code>api-testing/sandbox/</code>.</li>
+                  <li>Copy <code>.dev.vars.example</code> to <code>.dev.vars</code> (local JWT signing key).</li>
+                  <li>Install, generate types, apply the local D1 migration, and start Wrangler.</li>
+                </ol>
+                <div>
+                  <div class="os-tabs">
+                    <div data-os-panel="mac"><pre class="tight"><code class="language-bash" data-trim><script type="text/template">
+cd api-testing/sandbox
+cp .dev.vars.example .dev.vars
+npm install && npm run types
+npm run db:migrate:local
+npm run dev
+                    </script></code></pre></div>
+                    <div data-os-panel="win"><pre class="tight"><code class="language-powershell" data-trim><script type="text/template">
+cd api-testing\sandbox
+Copy-Item .dev.vars.example .dev.vars
+npm install; npm run types
+npm run db:migrate:local
+npm run dev
+                    </script></code></pre></div>
+                  </div>
+                  <div class="terminal">$ npm run dev
+<span class="ok">Ready on http://127.0.0.1:8787</span> <span class="dim">(keep this terminal open)</span></div>
+                </div>
+              </div>
+              <span class="go-deeper">If startup fails</span>
+              <aside class="notes"><p>Keep this terminal running in the background while you run sanity checks in a second terminal.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · Troubleshooting</span>
+              <h2>Common startup problems</h2>
+              <table class="ref">
+                <tr><th>You see</th><th>Why</th><th>Fix</th></tr>
+                <tr><td><code>SANDBOX_SIGNING_SECRET is not configured</code></td><td><code>.dev.vars</code> was not created</td><td>Copy <code>.dev.vars.example</code> to <code>.dev.vars</code> and restart</td></tr>
+                <tr><td><code>no such table: tasks</code></td><td>Local D1 migration not applied</td><td>Run <code>npm run db:migrate:local</code> and press <code>y</code></td></tr>
+                <tr><td><code>Address already in use :8787</code></td><td>Another local server holds port 8787</td><td>Stop the other process or pass <code>--port 8788</code></td></tr>
+                <tr><td><code>curl</code> flags fail on Windows</td><td>PowerShell aliases <code>curl</code> to <code>Invoke-WebRequest</code></td><td>Always run <code>curl.exe</code> in Windows PowerShell</td></tr>
+              </table>
+              <aside class="notes"><p>Most Day-1 errors come from forgetting .dev.vars or using PowerShell's built-in curl alias.</p></aside>
+            </section>
+          </section>
+
+          <!-- 4. Sanity Test 1: /health, /docs, 401 -->
+          <section>
+            <section>
+              <span class="kicker">Step 2 · Sanity test 1</span>
+              <h2>Verify health, docs, and the 401 guard</h2>
+              <div class="cols wide-right">
+                <div>
+                  <ol class="small">
+                    <li>Open <code>http://127.0.0.1:8787/docs</code> in a browser to confirm the OpenAPI 3.1 reference renders.</li>
+                    <li>In a second terminal, check <code>/health</code> (expect <code>200</code>) and an unauthenticated <code>/api/v1/tasks</code> call (expect <code>401</code>).</li>
+                  </ol>
+                  <div class="ts-decoder">
+                    <dl>
+                      <dt>200 /health</dt><dd>Server is alive and routing.</dd>
+                      <dt>401 UNAUTHORIZED</dt><dd>Missing or invalid Bearer token.</dd>
+                      <dt>/openapi.json</dt><dd>Machine-readable API contract.</dd>
+                    </dl>
+                  </div>
+                </div>
+                <div>
+                  <div class="os-tabs">
+                    <div data-os-panel="mac"><pre class="tight"><code class="language-bash" data-trim><script type="text/template">
+curl -i http://127.0.0.1:8787/health
+curl -i http://127.0.0.1:8787/api/v1/tasks
+                    </script></code></pre></div>
+                    <div data-os-panel="win"><pre class="tight"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -i http://127.0.0.1:8787/health
+curl.exe -i http://127.0.0.1:8787/api/v1/tasks
+                    </script></code></pre></div>
+                  </div>
+                  <div class="terminal">HTTP/1.1 <span class="ok">200 OK</span> · {"status":"ok","service":"api-testing-sandbox"}
+HTTP/1.1 <span class="ok">401 Unauthorized</span> · {"error":{"code":"UNAUTHORIZED"}}</div>
+                </div>
+              </div>
+              <span class="go-deeper">Inspecting headers</span>
+              <aside class="notes"><p>Always verify a protected endpoint fails closed (401) before celebrating a 200.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · Response headers</span>
+              <h2>Why <code>-i</code> matters in sanity checks</h2>
+              <ul class="small">
+                <li><code>curl -i</code> prints status line + response headers above the JSON body.</li>
+                <li>TaskFlow exposes custom diagnostic headers: <code>X-Session-Id</code>, <code>X-Active-Bug-Mode</code>, <code>X-Sandbox-Hint</code>, and <code>Location</code>.</li>
+                <li>Never test only the JSON body — headers reveal caching, auth, and rate-limit behavior.</li>
+              </ul>
+              <aside class="notes"><p>When debugging an unfamiliar API, -i is faster than guessing why a request failed.</p></aside>
+            </section>
+          </section>
+
+          <!-- 5. Sanity Test 2: Login + Isolated X-Session-Id Create -->
+          <section>
+            <span class="kicker">Step 3 · Sanity test 2</span>
+              <h2>Log in and create an isolated task</h2>
+              <div class="cols wide-right">
+                <div>
+                  <ol class="small">
+                    <li>Log in with synthetic fixture <code>alice@acme.test</code> (<code>demo-alice-pass</code>) and store her JWT in <code>TOKEN</code>.</li>
+                    <li>Send <code>POST /api/v1/tasks</code> twice with <code>X-Session-Id: my-sanity-check</code> and <code>Idempotency-Key: sanity-1</code>.</li>
+                  </ol>
+                  <div class="ts-decoder">
+                    <dl>
+                      <dt>X-Session-Id</dt><dd>Isolates your D1 rows from other learners.</dd>
+                      <dt>Idempotency-Key</dt><dd>Safe retry: same key replays the same 201 task.</dd>
+                    </dl>
+                  </div>
+                </div>
+                <div>
+                  <div class="os-tabs">
+                    <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+TOKEN=$(curl -s -X POST http://127.0.0.1:8787/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@acme.test","password":"demo-alice-pass"}' \
+  | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>console.log(JSON.parse(d).accessToken))')
+
+curl -i -X POST http://127.0.0.1:8787/api/v1/tasks \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check" \
+  -H "Idempotency-Key: sanity-1" -H "Content-Type: application/json" \
+  -d '{"title":"Verify sandbox works","priority":"high"}'
+                    </script></code></pre></div>
+                    <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+$res = curl.exe -s -X POST http://127.0.0.1:8787/api/v1/auth/login `
+  -H "Content-Type: application/json" `
+  -d '{"email":"alice@acme.test","password":"demo-alice-pass"}' | ConvertFrom-Json
+$TOKEN = $res.accessToken
+
+curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check" `
+  -H "Idempotency-Key: sanity-1" -H "Content-Type: application/json" `
+  -d '{"title":"Verify sandbox works","priority":"high"}'
+                    </script></code></pre></div>
+                  </div>
+                  <div class="terminal">HTTP/1.1 <span class="ok">201 Created</span> · Location: /api/v1/tasks/tsk_...</div>
+                </div>
+              </div>
+              <aside class="notes"><p>Repeat the POST command with the same Idempotency-Key: TaskFlow returns the exact same task ID without creating a duplicate.</p></aside>
+          </section>
+
+          <!-- 6. Sanity Test 3: Prove it can fail + Reset + Automated Verify -->
+          <section>
+            <span class="kicker">Step 4 · Prove it can fail &amp; verify all 12</span>
+            <h2>Test fault injection, reset, and <code>npm run verify</code></h2>
+            <div class="cols wide-right">
+              <div class="small">
+                <p>Alice belongs to <code>acme</code>. Try reading Globex's fixture task <code>tsk_globex_1</code>:</p>
+                <ol>
+                  <li>Normal call → expect <code>403 FORBIDDEN</code>.</li>
+                  <li>Add <code>X-Bug-Mode: bola-bypass</code> → expect <code>200 OK</code> (simulated BOLA leak!).</li>
+                  <li>Reset your session, then run <code>npm run verify</code> for all 12 checks.</li>
+                </ol>
+              </div>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+curl -i http://127.0.0.1:8787/api/v1/tasks/tsk_globex_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check"
+curl -i http://127.0.0.1:8787/api/v1/tasks/tsk_globex_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check" \
+  -H "X-Bug-Mode: bola-bypass"
+curl -s -X POST http://127.0.0.1:8787/api/v1/sandbox/reset -H "X-Session-Id: my-sanity-check"
+npm run verify
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -i http://127.0.0.1:8787/api/v1/tasks/tsk_globex_1 -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check"
+curl.exe -i http://127.0.0.1:8787/api/v1/tasks/tsk_globex_1 -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: my-sanity-check" -H "X-Bug-Mode: bola-bypass"
+curl.exe -s -X POST http://127.0.0.1:8787/api/v1/sandbox/reset -H "X-Session-Id: my-sanity-check"
+npm run verify
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal"><span class="ok">PASS [12/12]</span> All 12 sandbox checks passed against http://127.0.0.1:8787</div>
+              </div>
+            </div>
+            <aside class="notes"><p>Full step-by-step lab instructions live in labs/a0-sandbox-sanity.md.</p></aside>
+          </section>
+
+          <!-- 7. Check: Troubleshooting habit -->
+          <section>
+            <span class="kicker">Check 1</span>
+            <h2>When a sanity command fails</h2>
+            <div class="check" data-check="a0-first-move" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">You run a Windows PowerShell sanity command with <code>curl -H ...</code> and get a parameter binding error. What's your first move?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Delete <code>node_modules</code> and reinstall Wrangler</button>
+                <button @click="pick(1)" :class="cls(1)">Read the exact error and switch to <code>curl.exe</code> (PowerShell aliases <code>curl</code>)</button>
+                <button @click="pick(2)" :class="cls(2)">Skip sanity testing and start writing automated tests anyway</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Reinstalling packages won't change PowerShell's built-in <code>curl</code> alias. Read the error first.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> PowerShell 5.1 aliases <code>curl</code> to <code>Invoke-WebRequest</code>; calling <code>curl.exe</code> uses real curl.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">If your baseline environment is broken, every later test failure becomes confusing noise.</p>
+            </div>
+            <aside class="notes"><p>Building the read-the-error-first habit saves hours in CI and local debugging.</p></aside>
+          </section>
+
+          <!-- 8. Check: Session isolation & reset -->
+          <section>
+            <span class="kicker">Check 2</span>
+            <h2>Why <code>X-Session-Id</code> matters</h2>
+            <div class="check" data-check="a0-session-isolation" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">You share a hosted Cloudflare TaskFlow URL with other learners. How do you stop someone else's <code>DELETE</code> from breaking your tests?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Only run <code>GET</code> requests and never test writes</button>
+                <button @click="pick(1)" :class="cls(1)">Pass your own unique <code>X-Session-Id</code> header and call <code>/api/v1/sandbox/reset</code> between runs</button>
+                <button @click="pick(2)" :class="cls(2)">Run automated load loops against the hosted URL so your tasks stay cached</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Avoiding writes leaves POST, PUT, PATCH, and DELETE untested.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> TaskFlow partitions all D1 rows by <code>X-Session-Id</code>, giving each learner clean, resettable state.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Load loops burn shared free-tier quota; automated suites belong on the Local Twin (<code>127.0.0.1:8787</code>).</p>
+            </div>
+            <aside class="notes"><p>Manual exploration works great on the hosted URL; heavy automated suites target the Local Twin.</p></aside>
+          </section>
+
+          <!-- 9. Final verification milestone (also acts as the skip) -->
+          <section>
+            <span class="kicker">✅ Milestone · Sanity check</span>
+            <h2>Is your sandbox verified?</h2>
+            <div class="check" data-check="a0-verify" x-data="selfcheck({ completesModule: true })">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Tick each sanity check once you've seen it succeed (<a href="../labs/a0-sandbox-sanity.md">full lab brief</a>):</p>
+              <ul class="tick-list">
+                <li><label><input type="checkbox" @change="tick()" /> <span><code>GET /health</code> returns <code>200 ok</code> and <code>/docs</code> loads</span></label></li>
+                <li><label><input type="checkbox" @change="tick()" /> <span>Unauthenticated <code>GET /api/v1/tasks</code> returns <code>401 UNAUTHORIZED</code></span></label></li>
+                <li><label><input type="checkbox" @change="tick()" /> <span>Repeated <code>POST /api/v1/tasks</code> with <code>Idempotency-Key</code> returns the same ID</span></label></li>
+                <li><label><input type="checkbox" @change="tick()" /> <span><code>GET /api/v1/tasks/tsk_globex_1</code> returns <code>403</code> normally and <code>200</code> with <code>X-Bug-Mode: bola-bypass</code></span></label></li>
+                <li><label><input type="checkbox" @change="tick()" /> <span><code>npm run verify</code> passes all <code>12/12</code> checks</span></label></li>
+              </ul>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Sanity test complete.</strong> A0 is done — move on to A1 · HTTP, REST &amp; API Fundamentals.</p>
+              <p class="small muted" x-show="!passed" x-text="left + ' to go. Stuck? Press ↓ on Slides 3–4 or open labs/a0-sandbox-sanity.md.'"></p>
+            </div>
+            <aside class="notes"><p>Already set up? Ticking all 5 items completes A0 immediately.</p></aside>
+          </section>
+
+          <!-- 10. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Sanity-test health, negative auth (<code>401</code>), and fault injection before writing tests</li>
+                  <li>Use <code>X-Session-Id</code> for clean state and <code>/api/v1/sandbox/reset</code> between runs</li>
+                  <li>Keep automated loops and CI runs on your Local Twin (<code>127.0.0.1:8787</code>)</li>
+                </ul>
+                <p class="small">Next up: <strong>A1 · HTTP, REST &amp; API Fundamentals</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A0 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A0 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser's localStorage.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

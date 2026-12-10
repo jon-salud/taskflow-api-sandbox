@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A2 · API Test Design &amp; Contracts</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a2" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track A · Foundations · Module A2</span>
+            <h1>API Test Design &amp; Contracts</h1>
+            <p class="lead">Turn an OpenAPI specification into a complete test matrix covering happy paths, boundaries, negative rules, and state transitions.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Apply equivalence partitioning and boundary value analysis to JSON fields</li>
+                <li>Design negative cases for <code>400</code> validation, <code>422</code> state transitions, and <code>401</code>/<code>403</code> authz</li>
+                <li>Derive a test matrix directly from TaskFlow's <code>/openapi.json</code> contract</li>
+              </ul>
+              <p class="muted small">About 45 minutes · 5 checks · 1 hands-on step</p>
+            </div>
+            <aside class="notes"><p>This module builds the test-design habit you'll automate in A4: design from the contract first, then write code.</p></aside>
+          </section>
+
+          <!-- 2. 60-second recap from A1 -->
+          <section>
+            <span class="kicker">60-second recap · from A1</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="a2-recap" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Alice sends a valid Bearer JWT for tenant <code>acme</code> to <code>GET /api/v1/tasks/tsk_globex_1</code>. What should TaskFlow return?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)"><code>401 Unauthorized</code> — her token is invalid for Globex</button>
+                <button @click="pick(1)" :class="cls(1)"><code>403 Forbidden</code> — her identity is known, but cross-tenant access is denied</button>
+                <button @click="pick(2)" :class="cls(2)"><code>201 Created</code> with a <code>Location</code> header</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>401</code> is for missing or invalid tokens. Alice's JWT is valid — she just lacks permission for Globex.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Authentication succeeded (<code>acme</code>), so authorization rejects cross-tenant access with <code>403 Forbidden</code>.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2"><code>201 Created</code> + <code>Location</code> belongs to <code>POST /api/v1/tasks</code> when creating a new resource.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from Module A1: 401 checks identity, 403 checks permission, and 201 + Location confirms creation.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"All our happy-path tests passed!"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Happy-path-only suite</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+// Test 1: valid task creates
+const c = await postTask({ title: "Write API tests" });
+expect(c.status()).toBe(201);
+
+// Test 2: valid transition succeeds
+const u = await patchTask(id, { status: "in_progress" });
+expect(u.status()).toBe(200);
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="a2-hook" x-data="quiz(2)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Which bugs slip straight past this green suite into production?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Only network timeouts</button>
+                  <button @click="pick(1)" :class="cls(1)">Only <code>GET /health</code> returning <code>200</code></button>
+                  <button @click="pick(2)" :class="cls(2)">Accepting 2-char titles like <code>"no"</code> and allowing illegal <code>done → in_progress</code> transitions</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Validation and workflow regressions break silently whenever a suite only tests valid inputs.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Health checks are tested separately; input bounds and state rules are missed here.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Happy-path suites never test rejected inputs (<code>"no"</code>) or blocked transitions (<code>done → in_progress</code>).</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: green happy-path tests give false confidence unless negative and boundary rules are verified too.</p></aside>
+          </section>
+
+          <!-- 4. Concept + Mermaid stateDiagram-v2 + Go deeper boundary table -->
+          <section>
+            <section>
+              <span class="kicker">The idea</span>
+              <p class="analogy">An OpenAPI contract is a building code: happy paths check the front door opens; boundary and negative tests check the fire doors latch.</p>
+              <div class="cols">
+                <div class="small">
+                  <p><dfn data-term data-def="Splitting an input domain into buckets where every value should behave the same way (e.g., too short &lt;3, valid 3-120, too long &gt;120)." tabindex="0">Equivalence partitioning</dfn> avoids redundant inputs by picking one case per bucket.</p>
+                  <p><dfn data-term data-def="Testing exact edges where validation flips (2 vs 3 chars, 120 vs 121 chars, limit 1 vs 50 vs 51) because off-by-one bugs live at edges." tabindex="0">Boundary values</dfn> probe just inside and just outside every limit.</p>
+                  <p>State machines also forbid illegal jumps: <code>done → in_progress</code> returns <code>422 INVALID_STATE_TRANSITION</code>.</p>
+                </div>
+                <div class="mermaid">
+stateDiagram-v2
+  [*] --> todo
+  todo --> in_progress
+  in_progress --> done
+  done --> todo: Reopen (200)
+  done --> in_progress: Blocked (422)
+                </div>
+              </div>
+              <span class="go-deeper">TaskFlow boundary reference table</span>
+              <aside class="notes"><p>Press ↓ to view TaskFlow's exact field limits from /openapi.json.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · Boundaries</span>
+              <h2>Field boundaries in <code>/openapi.json</code></h2>
+              <table class="ref">
+                <tr><th>Field</th><th>Valid partition</th><th>Boundary / invalid probe</th><th>Expected status</th></tr>
+                <tr><td><code>title</code></td><td><code>3–120</code> trimmed chars</td><td><code>"abc"</code> (<code>201</code>) · <code>"no"</code> / <code>121</code> chars</td><td><code>201</code> / <code>400</code></td></tr>
+                <tr><td><code>description</code></td><td><code>0–500</code> chars</td><td><code>500</code> chars (<code>201</code>) · <code>501</code> chars</td><td><code>201</code> / <code>400</code></td></tr>
+                <tr><td><code>limit</code> (query)</td><td>Integer <code>1–50</code></td><td><code>1</code>, <code>50</code> (<code>200</code>) · <code>0</code>, <code>51</code></td><td><code>200</code> / <code>400</code></td></tr>
+                <tr><td><code>dueDate</code></td><td><code>null</code> or <code>YYYY-MM-DD</code></td><td><code>"2026-12-31"</code> (<code>201</code>) · <code>"12/31/2026"</code></td><td><code>201</code> / <code>400</code></td></tr>
+              </table>
+              <aside class="notes"><p>Testing just below, at, and just above each bound catches >= vs > mistakes immediately.</p></aside>
+            </section>
+          </section>
+
+          <!-- 5. Side-by-side: Concept | Worked example (5-row matrix from /openapi.json) -->
+          <section>
+            <span class="kicker">Worked example · /openapi.json → test matrix</span>
+            <h2>Derive a 5-row matrix from the spec</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Concept</div>
+                <ul class="small">
+                  <li>Inspect <code>CreateTaskRequest</code> &amp; <code>PatchTaskRequest</code> in <code>/openapi.json</code>.</li>
+                  <li>Cover one happy case, one min/max boundary, and negative schema/state rules.</li>
+                </ul>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>minLength: 3</dt><dd>Contract rejects <code>&lt; 3</code> chars with <code>400</code>.</dd>
+                    <dt>422 rule</dt><dd>Valid JSON, forbidden state jump.</dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example · 5-row matrix</div>
+                <table class="ref small">
+                  <tr><th>Endpoint</th><th>Input / Case</th><th>Expected</th></tr>
+                  <tr><td><code>POST /tasks</code></td><td>Happy: <code>{"title":"Audit API"}</code></td><td><code>201</code> + <code>Location</code></td></tr>
+                  <tr><td><code>POST /tasks</code></td><td>Min bound: <code>{"title":"abc"}</code></td><td><code>201</code> + <code>task.id</code></td></tr>
+                  <tr><td><code>POST /tasks</code></td><td>Negative: <code>{"title":"no"}</code></td><td><code>400 VALIDATION_ERROR</code></td></tr>
+                  <tr><td><code>PATCH /tasks/:id</code></td><td>Happy: <code>todo → in_progress</code></td><td><code>200</code> + updated row</td></tr>
+                  <tr><td><code>PATCH /tasks/:id</code></td><td>Negative: <code>done → in_progress</code></td><td><code>422 INVALID_STATE_TRANSITION</code></td></tr>
+                </table>
+              </div>
+            </div>
+            <aside class="notes"><p>Short paths (/tasks) represent /api/v1/tasks here; every row maps 1-to-1 to an automated test case in A4.</p></aside>
+          </section>
+
+          <!-- 6. Blank: 422 state transition status code -->
+          <section>
+            <span class="kicker">Your turn · faded example</span>
+            <h2>Assert the blocked state transition</h2>
+            <div class="check" data-check="a2-blank" x-data="blank(['422'])">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Task <code>tsk_acme_1</code> is currently <code>done</code>. You send <code>PATCH /api/v1/tasks/tsk_acme_1</code> with <code>{"status":"in_progress"}</code>. What HTTP status code does TaskFlow return?</p>
+              <form class="blank-line" @submit.prevent="submit()">
+                expect(patchRes.status()).toBe(<input x-model="value" aria-label="HTTP status code for invalid state transition" autocomplete="off" spellcheck="false" :disabled="passed" />);
+                <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
+              </form>
+              <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>422 Unprocessable Entity</code> (<code>INVALID_STATE_TRANSITION</code>) signals valid JSON that violates the workflow rule.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="result === 'wrong'">Not quite. The JSON syntax is valid (not <code>400</code>); look for the <code>4xx</code> code used for semantic rule violations.</p>
+            </div>
+            <aside class="notes"><p>To reopen a done task in TaskFlow, transition done -> todo first.</p></aside>
+          </section>
+
+          <!-- 7. Contract assertions & error envelope -->
+          <section>
+            <span class="kicker">Error contracts</span>
+            <h2>Assert status, error code, and shape</h2>
+            <div class="cols">
+              <table class="ref small">
+                <tr><th>Status</th><th>Code</th><th>When to test</th></tr>
+                <tr><td><code>400</code></td><td><code>VALIDATION_ERROR</code></td><td>Wrong types or out-of-bounds values</td></tr>
+                <tr><td><code>401</code></td><td><code>UNAUTHORIZED</code></td><td>Missing or expired Bearer JWT</td></tr>
+                <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>Valid token, wrong tenant or role</td></tr>
+                <tr><td><code>422</code></td><td><code>INVALID_STATE_TRANSITION</code></td><td>Illegal workflow transition</td></tr>
+              </table>
+              <div>
+                <pre class="xs"><code class="language-json" data-trim><script type="text/template">
+{
+  "error": {
+    "code": "INVALID_STATE_TRANSITION",
+    "message": "Cannot transition a done task directly to in_progress; reopen to todo first."
+  }
+}
+                </script></code></pre>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>error.code</dt><dd>Machine-readable key to assert (more stable than prose).</dd>
+                    <dt>ErrorEnvelope</dt><dd>Shared JSON shape defined in <code>/openapi.json</code>.</dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Assert error.code rather than brittle message punctuation so harmless copy tweaks don't break tests.</p></aside>
+          </section>
+
+          <!-- 8. Parsons: order the 4-step contract-driven workflow -->
+          <section>
+            <span class="kicker">Check · put in order</span>
+            <h2>Order the contract-driven design workflow</h2>
+            <script type="application/json" id="a2-order-lines">
+              [
+                "Read /openapi.json",
+                "List happy & boundary inputs",
+                "Add negative 400/422/401/403 cases",
+                "Verify response schema & state transitions"
+              ]
+            </script>
+            <div class="check" data-check="a2-order" x-data="parsons('a2-order-lines')">
+              <span class="badge" x-text="badge"></span>
+              <ol class="parsons" :class="{ checked }">
+                <template x-for="(it, i) in items" :key="it.id">
+                  <li :draggable="!passed" @dragstart="dragStart(i, $event)" @dragover.prevent="dragOver(i)" @dragend="dragEnd()"
+                      :class="checked ? (inPlace(i) ? 'in-place' : 'out-place') : ''">
+                    <span class="grip" aria-hidden="true">⠿</span>
+                    <span class="txt" x-text="it.t"></span>
+                    <button class="mv" data-d="-1" :disabled="passed || i === 0" @click="move(i, -1)" :aria-label="'Move up: ' + it.t">↑</button>
+                    <button class="mv" data-d="1" :disabled="passed || i === items.length - 1" @click="move(i, 1)" :aria-label="'Move down: ' + it.t">↓</button>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn" @click="check()" x-show="!passed">Check order</button>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="checked && !passed" x-text="correctCount + ' of ' + items.length + ' in the right place (green).'"></p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Well done.</strong> Spec first → happy &amp; boundary inputs → negative cases → verify response schema &amp; transitions.</p>
+            </div>
+            <aside class="notes"><p>This four-step loop turns any OpenAPI spec into repeatable coverage in minutes.</p></aside>
+          </section>
+
+          <!-- 9. Hands-on: boundary 400 + state transition 422 -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 5 minutes</span>
+            <h2>Trigger <code>400</code> &amp; <code>422</code> against TaskFlow</h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Reuse your Alice <code>TOKEN</code> and pass <code>X-Session-Id: a2-handson</code>.</li>
+                <li><code>POST /api/v1/tasks</code> with 2-char title <code>"no"</code> → verify <code>400</code>.</li>
+                <li><code>PATCH</code> <code>tsk_acme_1</code> to <code>done</code>, then <code>in_progress</code> → verify <code>422</code>.</li>
+              </ol>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+curl -i -X POST http://127.0.0.1:8787/api/v1/tasks \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" \
+  -H "Content-Type: application/json" -d '{"title":"no"}'
+
+curl -s -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" \
+  -H "Content-Type: application/json" -d '{"status":"done"}' >/dev/null
+curl -i -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 \
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" \
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" `
+  -H "Content-Type: application/json" -d '{"title":"no"}'
+
+curl.exe -s -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" `
+  -H "Content-Type: application/json" -d '{"status":"done"}' | Out-Null
+curl.exe -i -X PATCH http://127.0.0.1:8787/api/v1/tasks/tsk_acme_1 `
+  -H "Authorization: Bearer $TOKEN" -H "X-Session-Id: a2-handson" `
+  -H "Content-Type: application/json" -d '{"status":"in_progress"}'
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal">HTTP/1.1 <span class="ok">400 Bad Request</span> · {"error":{"code":"VALIDATION_ERROR",...}}
+HTTP/1.1 <span class="ok">422 Unprocessable Entity</span> · {"error":{"code":"INVALID_STATE_TRANSITION",...}}</div>
+              </div>
+            </div>
+            <aside class="notes"><p>Reset later with POST /api/v1/sandbox/reset if you want tsk_acme_1 back in todo.</p></aside>
+          </section>
+
+          <!-- 10. Final check: spot missing negative & boundary assertions -->
+          <section>
+            <span class="kicker">Final check</span>
+            <h2>Spot the missing assertions</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Incomplete contract test</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+const created = await postTask({ title: "Fix login" });
+expect(created.status()).toBe(201);
+
+const done = await patchTask(id, { status: "done" });
+expect(done.status()).toBe(200);
+                </script></code></pre>
+                <div class="callout warn"><p>Only status codes on one happy input are checked — no boundaries, no negative rules, no response fields.</p></div>
+              </div>
+              <div class="check" data-check="a2-final" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Which additions turn this into real contract coverage?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Repeat the exact same <code>"Fix login"</code> request 5 times</button>
+                  <button @click="pick(1)" :class="cls(1)">Add boundary (3 vs 2 chars), negative (<code>done → in_progress</code> → <code>422</code>), and JSON schema assertions</button>
+                  <button @click="pick(2)" :class="cls(2)">Delete the status assertions and only log the response text</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Repeating one valid input still leaves every boundary and negative bucket untested.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Combining boundaries, negative rules (<code>400</code>/<code>422</code>), and response schema checks catches silent regressions.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Logs without assertions never fail a build when the API breaks.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>You now have a blueprint for every automated test you'll build in Module A4.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Read <code>/openapi.json</code> first to map partitions, exact bounds, and error envelopes</li>
+                  <li>Test negative rules explicitly: <code>400</code> validation, <code>401</code>/<code>403</code> authz, <code>422</code> state jumps</li>
+                  <li>Assert stable <code>error.code</code> keys and required response fields</li>
+                </ul>
+                <p class="small">Next up: <strong>A3 · Manual &amp; Exploratory Testing</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A2 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A2 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

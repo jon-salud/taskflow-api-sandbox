@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A5 · Foundations Capstone</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a5" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track A · Foundations · Module A5 · Capstone</span>
+            <h1>Foundations Capstone</h1>
+            <p class="lead">One isolated, repeatable TaskFlow API test deliverable — verified by you or a peer — to complete Track A.</p>
+            <div class="objectives">
+              <strong>By the end you have:</strong>
+              <ul>
+                <li>Built one Track A option end to end against the TaskFlow sandbox</li>
+                <li>Proved your checks can fail when validation, state, or schema breaks</li>
+                <li>Checked your work against the rubric and unlocked the Track A summary</li>
+              </ul>
+              <p class="muted small">About 60 minutes of work · 1 check · brief: <a href="../labs/a5-capstone.md">labs/a5-capstone.md</a></p>
+            </div>
+            <aside class="notes"><p>Pick one option only. Follow the step-by-step brief in labs/a5-capstone.md.</p></aside>
+          </section>
+
+          <!-- 2. Three comparable options -->
+          <section>
+            <span class="kicker">Choose one</span>
+            <h2>Three options, same size</h2>
+            <div class="cols three">
+              <div class="card">
+                <h3>Option 1 · CRUD + Negative</h3>
+                <p class="small">Author an isolated Playwright (TS) or <code>pytest</code> suite covering full task CRUD plus <code>400</code>/<code>422</code> negative cases.</p>
+                <p class="small muted">Practises: A1, A2, A4</p>
+              </div>
+              <div class="card">
+                <h3>Option 2 · Exploratory + Repro</h3>
+                <p class="small">Build a Bruno or Postman collection verifying <code>Idempotency-Key</code> replay, pagination edges, and a minimal bug repro.</p>
+                <p class="small muted">Practises: A1, A2, A3</p>
+              </div>
+              <div class="card">
+                <h3>Option 3 · Contract &amp; States</h3>
+                <p class="small">Write a dual-client or focused suite comparing <code>PUT</code> vs <code>PATCH</code>, <code>done → in_progress</code> (<code>422</code>), and <code>DELETE</code> <code>204</code> → <code>404</code>.</p>
+                <p class="small muted">Practises: A1, A2, A4</p>
+              </div>
+            </div>
+            <aside class="notes"><p>All three options require the same level of isolation, assertions, and failure proof so Track A mastery is consistent.</p></aside>
+          </section>
+
+          <!-- 3. Definition of done -->
+          <section>
+            <span class="kicker">Definition of done</span>
+            <h2>It's ready for review when…</h2>
+            <ul>
+              <li>It runs repeatably in any order using a unique <code>X-Session-Id</code> and clean reset</li>
+              <li>Assertions check status codes, headers (<code>Location</code>), JSON fields, and <code>error.code</code></li>
+              <li>You proved it can fail on an intentional <code>400</code>/<code>422</code> or <code>X-Bug-Mode</code> fault</li>
+              <li>Zero real secrets are committed, and each design choice has a one-line explanation</li>
+            </ul>
+            <aside class="notes"><p>Verify every bullet yourself before requesting peer review or marking A5 complete.</p></aside>
+          </section>
+
+          <!-- 4. Rubric -->
+          <section>
+            <span class="kicker">How it's reviewed</span>
+            <h2>The reviewer's rubric</h2>
+            <table class="rubric">
+              <tr><th>Criterion</th><th>Not yet</th><th>Meets</th><th>Strong</th></tr>
+              <tr><td>Isolation</td><td>Shares <code>public-demo</code> or fails on second run</td><td>Unique <code>X-Session-Id</code> + clean reset/teardown</td><td>Runs cleanly in parallel or shuffled order</td></tr>
+              <tr><td>Assertions</td><td>Checks only status <code>200</code> or happy path</td><td>Verifies status, headers, JSON body, and <code>400</code>/<code>422</code></td><td>Also checks <code>PUT</code> vs <code>PATCH</code> or pagination bounds</td></tr>
+              <tr><td>Proof &amp; notes</td><td>No failure proof or missing repro steps</td><td>Demonstrates one caught failure + clear run notes</td><td>Includes minimal repro and zero-secret check</td></tr>
+            </table>
+            <p class="small">"Meets" on every row passes. "Not yet" means another round, not a fail.</p>
+            <aside class="notes"><p>Self-study learners can self-check against every row; team cohorts can pair up with a colleague.</p></aside>
+          </section>
+
+          <!-- 5. Submit flow + a5-ready selfcheck -->
+          <section>
+            <span class="kicker">Submit</span>
+            <h2>From your work to Track A summary</h2>
+            <div class="cols">
+              <div class="mermaid">
+flowchart LR
+  A[Do one option] --> B[Prove it can fail]
+  B --> C[Check rubric]
+  C -->|Not yet| A
+  C -->|Meets| D[Track A summary]
+              </div>
+              <div class="check" data-check="a5-ready" x-data="selfcheck()">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Before you mark A5 complete:</p>
+                <ul class="tick-list">
+                  <li><label><input type="checkbox" @change="tick()" /> <span>Every definition-of-done point is true</span></label></li>
+                  <li><label><input type="checkbox" @change="tick()" /> <span>I proved at least one check fails on bad input or bug mode</span></label></li>
+                  <li><label><input type="checkbox" @change="tick()" /> <span>I checked my artifact against the rubric</span></label></li>
+                </ul>
+                <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Ready.</strong> Mark A5 complete on the next slide to unlock your Track A completion summary.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Save your portfolio PR or repo link — the Track A completion summary lets you record your evidence.</p></aside>
+          </section>
+
+          <!-- 6. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>After the check</h2>
+                <ul class="small">
+                  <li>Mark A5 complete once your artifact meets every rubric row</li>
+                  <li>Open the course map to unlock your Track A completion summary</li>
+                  <li>Continue to <strong>Track B · B1</strong> for authz/BOLA security &amp; CI gates</li>
+                </ul>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A5 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A5 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Completing A5 unlocks the Track A completion summary on the course map.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

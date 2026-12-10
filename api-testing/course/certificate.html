@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Certificate</title>
+    <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/css/theme.css" />
+    <link rel="stylesheet" href="assets/css/site.css" />
+    <link rel="stylesheet" href="assets/css/search.css" />
+    <style>@page { size: A4 landscape; margin: 0; }</style>
+    <script src="assets/js/course.config.js"></script>
+    <script src="assets/js/course.js"></script>
+    <script src="assets/vendor/minisearch/minisearch.js"></script>
+    <script src="assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="assets/js/search.js"></script>
+    <script defer src="assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body class="cert-body" x-data="certificate()">
+    <header class="site-header">
+      <a href="index.html"><img class="logo" src="assets/img/logo.svg" alt="Back to course map" /></a>
+      <span class="site-title" x-text="cfg.title"></span>
+      <div class="spacer"></div>
+      <a class="btn secondary" href="index.html">Course map</a>
+    </header>
+
+    <main class="cert-page">
+      <!-- Locked: track not complete (unless ?preview=1, for reviewing the design) -->
+      <template x-if="!unlocked">
+        <div class="cert-locked">
+          <p class="eyebrow" x-text="trackName + ' certificate'"></p>
+          <h1>Not unlocked yet</h1>
+          <p>Complete every required module in this track, including the capstone, to claim your certificate.</p>
+          <p class="muted"><b x-text="sum.done"></b> of <b x-text="sum.total"></b> modules complete.</p>
+          <a class="btn" href="index.html">Back to the course map</a>
+        </div>
+      </template>
+
+      <template x-if="unlocked">
+        <div>
+          <form class="cert-form" @submit.prevent="issue()" x-show="!issued">
+            <p class="eyebrow" x-text="'Track ' + track + ' complete'"></p>
+            <h1>Claim your certificate</h1>
+            <p class="muted">Three details and you're done. Your certificate links to your reviewed capstone, which is the evidence behind it.</p>
+
+            <label for="f-name">Full name <span class="hint">as you'd like it printed</span></label>
+            <input id="f-name" x-model.trim="name" required autocomplete="name" maxlength="60" />
+
+            <label for="f-pr"><span x-text="ev.label"></span> <span class="hint"><span x-text="ev.hint"></span><template x-if="capstone"><span> (<span x-text="capstone.code"></span> · <span x-text="capstone.title"></span>)</span></template></span></label>
+            <input id="f-pr" x-model.trim="pr" required :type="ev.type === 'url' ? 'url' : 'text'" :inputmode="ev.type === 'url' ? 'url' : 'text'" :placeholder="ev.placeholder" maxlength="300" />
+            <p class="err" x-show="prError" x-text="prError"></p>
+
+            <label for="f-rev"><span x-text="ev.reviewerLabel"></span> <span class="hint" x-text="ev.reviewerHint"></span></label>
+            <input id="f-rev" x-model.trim="reviewer" required maxlength="60" />
+
+            <div class="actions">
+              <button class="btn" type="submit">Create certificate</button>
+            </div>
+          </form>
+
+          <template x-if="issued">
+            <div>
+              <article class="certificate" aria-label="Certificate of completion">
+                <div class="c-top">
+                  <img src="assets/img/logo.svg" alt="" />
+                  <div class="c-id">
+                    Certificate ID<br /><b x-text="certId"></b>
+                  </div>
+                </div>
+
+                <div class="c-body">
+                  <p class="c-kicker">Certificate of completion</p>
+                  <p class="c-sub">This certifies that</p>
+                  <p class="c-name" x-text="name"></p>
+                  <p class="c-course">has completed <b><span x-text="cfg.title"></span> · <span x-text="trackName"></span></b></p>
+                  <ul class="c-skills">
+                    <template x-for="s in skills" :key="s"><li x-text="s"></li></template>
+                  </ul>
+                </div>
+
+                <div class="c-foot">
+                  <div><span class="k">Date</span><span class="v" x-text="dateText"></span></div>
+                  <div><span class="k" x-text="ev.footLabel + ' ' + ev.reviewerLabel.toLowerCase()"></span><span class="v" x-text="reviewer"></span></div>
+                  <div><span class="k" x-text="ev.footLabel"></span><span class="v"><template x-if="ev.type === 'url'"><a :href="pr" x-text="prShort"></a></template><template x-if="ev.type !== 'url'"><span x-text="pr"></span></template></span></div>
+                </div>
+              </article>
+
+              <div class="cert-actions">
+                <button class="btn" @click="print()">Download PDF</button>
+                <button class="btn secondary" @click="issued = false">Edit details</button>
+                <button class="btn secondary" @click="exportJson()">Export record (JSON)</button>
+              </div>
+              <p class="small muted center no-print" style="text-align: center">
+                "Download PDF" opens the print dialog. Choose <b>Save as PDF</b>, landscape, with margins set to <b>None</b>.
+              </p>
+            </div>
+          </template>
+        </div>
+      </template>
+    </main>
+
+    <script>
+      const SKILLS = PWT.CFG.skills;
+
+      document.addEventListener("alpine:init", () => {
+        Alpine.data("certificate", () => {
+          const params = new URLSearchParams(location.search);
+          const trackKeys = Object.keys(PWT.TRACKS);
+          const reqTrack = params.get("track");
+          const track = reqTrack && PWT.TRACKS[reqTrack] ? reqTrack : trackKeys[0];
+          const saved = PWT.state.certificates?.[track] ?? {};
+          document.title = PWT.CFG.title + " · Certificate";
+          return {
+            cfg: PWT.CFG,
+            ev: PWT.CFG.evidence,
+            track,
+            trackName: PWT.TRACKS[track].name,
+            sum: PWT.trackSummary(track),
+            unlocked: PWT.trackSummary(track).complete || params.get("preview") === "1",
+            capstone: PWT.MODULES.find((m) => m.track === track && m.capstone),
+            skills: SKILLS?.[track] ?? [],
+            name: saved.name ?? "",
+            pr: saved.evidence ?? saved.pr ?? "", // "pr" kept for records saved by older versions
+            reviewer: saved.reviewer ?? "",
+            issuedAt: saved.issuedAt ?? null,
+            issued: !!saved.issuedAt,
+            prError: "",
+            get certId() {
+              return this.issuedAt ? PWT.certificateId(this.name, this.track, this.issuedAt) : "";
+            },
+            get dateText() {
+              return this.issuedAt
+                ? new Date(this.issuedAt).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+                : "";
+            },
+            get prShort() {
+              try {
+                const u = new URL(this.pr);
+                const id = u.pathname.match(/(\d+)\/?$/)?.[1];
+                const isPr = /pull/i.test(u.pathname);
+                return u.hostname.split(".")[0] + (id ? (isPr ? " · PR " : " · ") + id : u.pathname);
+              } catch {
+                return this.pr;
+              }
+            },
+            issue() {
+              this.prError = "";
+              if (this.ev.type === "url") {
+                try {
+                  const u = new URL(this.pr);
+                  if (!/^https?:$/.test(u.protocol)) throw new Error();
+                } catch {
+                  this.prError = "Please paste the full link (starting with https://).";
+                  return;
+                }
+              }
+              this.issuedAt ??= new Date().toISOString();
+              const s = PWT.state;
+              s.certificates ??= {};
+              s.certificates[this.track] = { name: this.name, evidence: this.pr, reviewer: this.reviewer, issuedAt: this.issuedAt };
+              PWT.save();
+              this.issued = true;
+            },
+            print: () => window.print(),
+            exportJson() {
+              const rec = {
+                certificateId: this.certId,
+                course: PWT.CFG.title,
+                track: this.trackName,
+                name: this.name,
+                issuedAt: this.issuedAt,
+                evidence: this.pr,
+                reviewer: this.reviewer,
+                modules: PWT.MODULES.filter((m) => m.track === this.track).map((m) => ({
+                  code: m.code,
+                  title: m.title,
+                  completedAt: PWT.state.modules[m.id]?.completed ?? null,
+                })),
+              };
+              const a = document.createElement("a");
+              const blobUrl = URL.createObjectURL(new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" }));
+              a.href = blobUrl;
+              a.download = this.certId + ".json";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            },
+          };
+        });
+      });
+    </script>
+  </body>
+</html>

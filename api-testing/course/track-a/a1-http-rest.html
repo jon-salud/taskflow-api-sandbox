@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A1 · HTTP, REST & API Fundamentals</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a1" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title + optional Skip Quiz for experienced devs -->
+          <section>
+            <section class="title-slide">
+              <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+              <span class="kicker">Track A · Foundations · Module A1</span>
+              <h1>HTTP, REST &amp; API Fundamentals</h1>
+              <p class="lead">Read any API request and response like a contract, so your assertions check what truly matters.</p>
+              <div class="objectives">
+                <strong>By the end you can:</strong>
+                <ul>
+                  <li>Classify HTTP methods by safety and idempotency</li>
+                  <li>Distinguish <code>2xx</code>, <code>4xx</code> (especially <code>401</code> vs <code>403</code>), and <code>5xx</code> status codes</li>
+                  <li>Map raw HTTP requests to Playwright (TS) or <code>pytest</code> (Python) code</li>
+                </ul>
+                <p class="muted small">About 20 minutes · 6 checks · 1 hands-on step · already fluent in HTTP? Skip quiz ↓</p>
+              </div>
+              <span class="go-deeper">Already know HTTP? Skip quiz</span>
+              <aside class="notes"><p>Experienced developers can take the 3-item skip quiz below to complete A1 without busywork.</p></aside>
+            </section>
+
+            <section>
+              <span class="kicker">Skip quiz · all right to skip</span>
+              <h2>Already know HTTP &amp; REST?</h2>
+              <div x-data="skipQuiz([1, 2])">
+                <div class="check">
+                  <p class="q">1 · Which method is NOT guaranteed idempotent on a standard REST endpoint without an explicit key?</p>
+                  <div class="options">
+                    <button @click="pick(0, 0)" :class="cls(0, 0)"><code>PUT /api/v1/tasks/123</code></button>
+                    <button @click="pick(0, 1)" :class="cls(0, 1)"><code>POST /api/v1/tasks</code></button>
+                    <button @click="pick(0, 2)" :class="cls(0, 2)"><code>DELETE /api/v1/tasks/123</code></button>
+                  </div>
+                </div>
+                <div class="check">
+                  <p class="q">2 · Alice sends a valid JWT for tenant <code>acme</code> to read a <code>globex</code> task. Which status should return?</p>
+                  <div class="options">
+                    <button @click="pick(1, 0)" :class="cls(1, 0)"><code>400 Bad Request</code></button>
+                    <button @click="pick(1, 1)" :class="cls(1, 1)"><code>401 Unauthorized</code></button>
+                    <button @click="pick(1, 2)" :class="cls(1, 2)"><code>403 Forbidden</code></button>
+                  </div>
+                </div>
+                <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>All right. A1 is complete.</strong> <a href="../index.html">Back to course map</a>.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="answered && !passed" x-text="missed(['idempotency', '401 vs 403'])"></p>
+              </div>
+              <aside class="notes"><p>Both questions must be right to test out of A1.</p></aside>
+            </section>
+          </section>
+
+          <!-- 2. 60-second recap from A0 -->
+          <section>
+            <span class="kicker">60-second recap · from A0</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="a1-recap" x-data="quiz(2)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In TaskFlow, which header isolates your D1 test rows from other learners so deletes don't collide?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)"><code>X-Bug-Mode</code></button>
+                <button @click="pick(1)" :class="cls(1)"><code>Idempotency-Key</code></button>
+                <button @click="pick(2)" :class="cls(2)"><code>X-Session-Id</code></button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>X-Bug-Mode</code> toggles fault injection like <code>bola-bypass</code>; it doesn't isolate your rows.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1"><code>Idempotency-Key</code> deduplicates repeated <code>POST</code> calls inside a session.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Passing a unique <code>X-Session-Id</code> partitions your TaskFlow rows cleanly.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from Module A0.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"Everything returned 200 OK!"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Broken API design</span>
+                <pre><code class="language-json" data-trim><script type="text/template">
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "ok": false,
+  "error": "Task not found"
+}
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="a1-hook" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Why does returning <code>200 OK</code> for an error break automated tests and gateways?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">JSON bodies cannot hold error strings</button>
+                  <button @click="pick(1)" :class="cls(1)">HTTP clients, caches, and shallow <code>status === 200</code> checks treat it as success</button>
+                  <button @click="pick(2)" :class="cls(2)">Browsers block 200 responses with an <code>error</code> key</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">JSON carries errors fine — the status line is what lies here.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Status codes let every layer (proxies, SDKs, alerts, and tests) react before parsing custom payloads.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">HTTP clients pass the JSON straight through — false-green tests are the real trap.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: let learners spot why status-code honesty matters before defining REST semantics.</p></aside>
+          </section>
+
+          <!-- 4. Core concept + analogy + Mermaid + Go deeper methods table -->
+          <section>
+            <section>
+              <span class="kicker">The idea</span>
+              <p class="analogy">An HTTP request is a restaurant order ticket: the method says what to do; the status code is the kitchen's stamp.</p>
+              <div class="cols">
+                <div class="small">
+                  <p>An <dfn data-term data-def="The action verb (GET, POST, PUT, PATCH, DELETE) telling the server what operation to perform." tabindex="0">HTTP method</dfn> defines intent and whether retrying is safe.</p>
+                  <p>An <dfn data-term data-def="An operation where repeating the exact same request leaves the server in the same final state as running it once." tabindex="0">idempotent</dfn> request (<code>GET</code>, <code>PUT</code>, <code>DELETE</code>) can be retried safely if the network drops.</p>
+                </div>
+                <div class="mermaid">
+sequenceDiagram
+  participant C as Test Client
+  participant A as TaskFlow Worker
+  participant D as D1 SQLite
+  C->>A: POST /api/v1/tasks + Bearer JWT
+  A->>D: INSERT task (session_id, tenant_id)
+  D-->>A: Row created
+  A-->>C: 201 Created + Location header
+                </div>
+              </div>
+              <span class="go-deeper">HTTP methods &amp; idempotency table</span>
+              <aside class="notes"><p>Press ↓ for the full method comparison table, or → to see raw HTTP beside real test code.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · HTTP methods</span>
+              <h2>Safe vs. idempotent methods in TaskFlow</h2>
+              <table class="ref">
+                <tr><th>Method</th><th>Safe?</th><th>Idempotent?</th><th>TaskFlow example</th></tr>
+                <tr><td><code>GET</code></td><td>Yes</td><td>Yes</td><td><code>GET /api/v1/tasks</code> reads without modifying state</td></tr>
+                <tr><td><code>POST</code></td><td>No</td><td>No*</td><td><code>POST /api/v1/tasks</code> (*safe with <code>Idempotency-Key</code>)</td></tr>
+                <tr><td><code>PUT</code></td><td>No</td><td>Yes</td><td><code>PUT /api/v1/tasks/:id</code> replaces all required fields</td></tr>
+                <tr><td><code>PATCH</code></td><td>No</td><td>Usually*</td><td><code>PATCH /api/v1/tasks/:id</code> updates partial fields</td></tr>
+                <tr><td><code>DELETE</code></td><td>No</td><td>Yes</td><td><code>DELETE /api/v1/tasks/:id</code> removes the task</td></tr>
+              </table>
+              <aside class="notes"><p>Safe means no state change; idempotent means repeating N times produces the same final state.</p></aside>
+            </section>
+          </section>
+
+          <!-- 5. Side-by-side: Raw HTTP | Worked example (Playwright TS | pytest Python) + HTTP decoder -->
+          <section>
+            <span class="kicker">Worked example · POST /api/v1/tasks</span>
+            <h2>Raw HTTP beside test code</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Raw HTTP</div>
+                <pre class="xs"><code class="language-http" data-trim><script type="text/template">
+POST /api/v1/tasks HTTP/1.1
+Authorization: Bearer <token>
+X-Session-Id: a1-demo
+Content-Type: application/json
+
+{"title":"Test login","priority":"high"}
+                </script></code></pre>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>Bearer &lt;token&gt;</dt><dd>JWT proving identity (never hardcode).</dd>
+                    <dt>201 + Location</dt><dd>Created status + URI of the new resource.</dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example</div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts"><pre class="xs"><code class="language-typescript" data-trim data-line-numbers="1-4|6-9"><script type="text/template">
+const res = await request.post("/api/v1/tasks", {
+  headers: { Authorization: `Bearer ${token}`, "X-Session-Id": "a1-demo" },
+  data: { title: "Test login", priority: "high" },
+});
+
+expect(res.status()).toBe(201);
+expect(res.headers()["location"]).toMatch(/^\/api\/v1\/tasks\/tsk_/);
+const body = await res.json();
+expect(body.task.priority).toBe("high");
+                  </script></code></pre></div>
+                  <div data-tab-panel="py"><pre class="xs"><code class="language-python" data-trim data-line-numbers="1-5|7-9"><script type="text/template">
+res = client.post(
+    "/api/v1/tasks",
+    headers={"Authorization": f"Bearer {token}", "X-Session-Id": "a1-demo"},
+    json={"title": "Test login", "priority": "high"},
+)
+
+assert res.status_code == 201
+assert res.headers["location"].startswith("/api/v1/tasks/tsk_")
+assert res.json()["task"]["priority"] == "high"
+                  </script></code></pre></div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Switch between Playwright (TS) and pytest (Python) using the tabs; your choice is remembered across the course.</p></aside>
+          </section>
+
+          <!-- 6. Faded example: fill in the blank -->
+          <section>
+            <span class="kicker">Your turn · faded example</span>
+            <h2>Complete the status assertion</h2>
+            <div class="check" data-check="a1-blank" x-data="blank(['201'])">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">When <code>POST /api/v1/tasks</code> creates a brand-new task, what HTTP status code should your test assert?</p>
+              <form class="blank-line" @submit.prevent="submit()">
+                expect(res.status()).toBe(<input x-model="value" aria-label="HTTP status code for Created" autocomplete="off" spellcheck="false" :disabled="passed" />);
+                <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
+              </form>
+              <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>201 Created</code> signals a new resource was stored (and pairs with a <code>Location</code> header).</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="result === 'wrong'">Not quite. Think of the <code>2xx</code> code specifically meaning "a new resource was created".</p>
+            </div>
+            <aside class="notes"><p>200 means general OK; 201 means a new resource was created; 204 means success with no body.</p></aside>
+          </section>
+
+          <!-- 7. Status codes + Test Pyramid (.bars) + Go deeper status table -->
+          <section>
+            <section>
+              <span class="kicker">Why test at the API layer</span>
+              <h2>Fast feedback &amp; honest status codes</h2>
+              <div class="cols">
+                <div class="small">
+                  <p>A <dfn data-term data-def="Three-digit HTTP code (2xx success, 4xx client error, 5xx server error) telling the caller what happened." tabindex="0">status code</dfn> plus JSON <dfn data-term data-def="The agreed structure of fields, types, and status codes documented in OpenAPI." tabindex="0">contract</dfn> catches bugs in milliseconds without booting a browser.</p>
+                  <ul class="small">
+                    <li><code>2xx</code>: Success (<code>200</code>, <code>201</code>, <code>204</code>)</li>
+                    <li><code>4xx</code>: Caller problem (<code>400</code>, <code>401</code>, <code>403</code>, <code>404</code>, <code>422</code>)</li>
+                    <li><code>5xx</code>: Server / upstream fault (<code>500</code>, <code>503</code>)</li>
+                  </ul>
+                </div>
+                <div>
+                  <p class="small"><strong>Relative feedback speed per 100 checks</strong></p>
+                  <div class="bars">
+                    <div class="row"><code>API tests</code><div class="track"><div class="fill" style="width: 18%"></div></div><span class="val">~2s</span></div>
+                    <div class="row"><code>UI E2E</code><div class="track"><div class="fill" style="width: 92%"></div></div><span class="val">~45s</span></div>
+                  </div>
+                  <p class="dim small" style="margin-top: 8px">Illustrative timings showing why API suites catch auth, validation, and contract bugs faster than UI tests.</p>
+                </div>
+              </div>
+              <span class="go-deeper">TaskFlow status code cheat sheet</span>
+              <aside class="notes"><p>Press ↓ for TaskFlow's full status code reference table.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · Reference</span>
+              <h2>Status codes in TaskFlow</h2>
+              <table class="ref">
+                <tr><th>Code</th><th>Meaning</th><th>When TaskFlow returns it</th></tr>
+                <tr><td><code>200 / 201 / 204</code></td><td>OK / Created / No Content</td><td>Read or update / task created / <code>DELETE</code> succeeded</td></tr>
+                <tr><td><code>400 / 413</code></td><td>Bad Request / Payload Too Large</td><td>Short title or bad JSON / body exceeds <code>16 KB</code></td></tr>
+                <tr><td><code>401 / 403</code></td><td>Unauthorized / Forbidden</td><td>Missing or bad JWT / cross-tenant or non-admin access</td></tr>
+                <tr><td><code>404 / 422</code></td><td>Not Found / Unprocessable</td><td>Unknown task ID / invalid <code>done → in_progress</code> transition</td></tr>
+                <tr><td><code>503</code></td><td>Service Unavailable</td><td>Simulated transient fault under <code>X-Bug-Mode: flaky-503</code></td></tr>
+              </table>
+              <aside class="notes"><p>Bookmark this table with / search whenever you design negative test cases.</p></aside>
+            </section>
+          </section>
+
+          <!-- 8. Parsons: order an isolated API test lifecycle -->
+          <section>
+            <span class="kicker">Check · put in order</span>
+            <h2>Order a clean API test lifecycle</h2>
+            <script type="application/json" id="a1-order-lines">
+              [
+                "Authenticate and acquire a Bearer token",
+                "Create a test task in an isolated X-Session-Id",
+                "Read and assert the task fields and status code",
+                "Delete or reset the session so the next run starts clean"
+              ]
+            </script>
+            <div class="check" data-check="a1-order" x-data="parsons('a1-order-lines')">
+              <span class="badge" x-text="badge"></span>
+              <ol class="parsons" :class="{ checked }">
+                <template x-for="(it, i) in items" :key="it.id">
+                  <li :draggable="!passed" @dragstart="dragStart(i, $event)" @dragover.prevent="dragOver(i)" @dragend="dragEnd()"
+                      :class="checked ? (inPlace(i) ? 'in-place' : 'out-place') : ''">
+                    <span class="grip" aria-hidden="true">⠿</span>
+                    <span class="txt" x-text="it.t"></span>
+                    <button class="mv" data-d="-1" :disabled="passed || i === 0" @click="move(i, -1)" :aria-label="'Move up: ' + it.t">↑</button>
+                    <button class="mv" data-d="1" :disabled="passed || i === items.length - 1" @click="move(i, 1)" :aria-label="'Move down: ' + it.t">↓</button>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn" @click="check()" x-show="!passed">Check order</button>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="checked && !passed" x-text="correctCount + ' of ' + items.length + ' in the right place (green).'"></p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Well done.</strong> Authenticate → isolate &amp; create → assert → clean up keeps suites independent.</p>
+            </div>
+            <aside class="notes"><p>Isolated setup and cleanup stop tests from failing when run in a different order.</p></aside>
+          </section>
+
+          <!-- 9. Reflection: 401 vs 403 -->
+          <section>
+            <span class="kicker">Your turn · in your own words</span>
+            <h2>Explain <code>401</code> vs. <code>403</code></h2>
+            <div class="check" data-check="a1-own-words" x-data="reflect(15)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In two or three sentences, explain the difference between <code>401 Unauthorized</code> and <code>403 Forbidden</code> using TaskFlow's <code>tsk_globex_1</code> example.</p>
+              <textarea x-model="text" aria-label="Your explanation of 401 vs 403"></textarea>
+              <div class="reflect-row">
+                <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
+                <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="tried && !passed">Add a little more detail: aim for at least <span x-text="min"></span> words naming both identity and permission.</p>
+              <div class="model-answer" x-show="passed"><strong>One good answer:</strong> <code>401</code> means the server doesn't know who you are because your token is missing or invalid. <code>403</code> means the server verified your identity (e.g., Alice on tenant <code>acme</code>), but you lack permission to touch Globex's <code>tsk_globex_1</code>.</div>
+            </div>
+            <aside class="notes"><p>Your answer stays private in this browser only.</p></aside>
+          </section>
+
+          <!-- 10. Hands-on: filter query & inspect headers -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 5 minutes</span>
+            <h2>Query tasks with filters &amp; inspect headers</h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Ensure the sandbox is running (or point to your Cloudflare URL) and reuse your Alice <code>TOKEN</code>.</li>
+                <li>Send a filtered <code>GET</code> with <code>status=todo&amp;priority=high</code>.</li>
+                <li>Check that the response includes <code>X-Session-Id: a1-handson</code> and only matching <code>acme</code> tasks.</li>
+              </ol>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+curl -i "http://127.0.0.1:8787/api/v1/tasks?status=todo&priority=high" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Session-Id: a1-handson"
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+curl.exe -i "http://127.0.0.1:8787/api/v1/tasks?status=todo&priority=high" `
+  -H "Authorization: Bearer $TOKEN" `
+  -H "X-Session-Id: a1-handson"
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal">HTTP/1.1 <span class="ok">200 OK</span> · X-Session-Id: a1-handson
+{"items":[{"id":"tsk_acme_1","status":"todo","priority":"high",...}],"pagination":{"page":1,"limit":20,"total":1}}</div>
+              </div>
+            </div>
+            <aside class="notes"><p>Illustrative terminal excerpt shown; notice how query parameters narrow results without changing the resource URI.</p></aside>
+          </section>
+
+          <!-- 11. Final check: spot the shallow assertion -->
+          <section>
+            <span class="kicker">Final check</span>
+            <h2>Spot the shallow test</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Don't stop here</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+const res = await request.get("/api/v1/tasks", {
+  headers: { Authorization: `Bearer ${token}` },
+});
+expect(res.status()).toBe(200);
+                </script></code></pre>
+                <div class="callout warn"><p>A test that only checks <code>200</code> misses empty payloads, renamed fields, and cross-tenant leaks.</p></div>
+              </div>
+              <div class="check" data-check="a1-final" x-data="quiz(0)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">If TaskFlow runs with <code>X-Bug-Mode: schema-drift</code> (renaming <code>priority</code> to <code>urgency</code>), what happens to this test?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">It passes falsely because the status code is still 200</button>
+                  <button @click="pick(1)" :class="cls(1)">It fails immediately on the renamed field</button>
+                  <button @click="pick(2)" :class="cls(2)">HTTP converts 200 into 422 automatically</button>
+                </div>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 0"><strong>Right.</strong> Strong API tests assert status, headers, and payload schema — which we'll design in Module A2.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Nothing in that test reads the JSON body, so the breaking rename goes unnoticed.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">HTTP never inspects your business schema; your assertions must.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Connecting A1 straight into A2 · API Test Design &amp; Contracts.</p></aside>
+          </section>
+
+          <!-- 12. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>HTTP methods carry safety &amp; idempotency contracts</li>
+                  <li><code>401</code> checks identity; <code>403</code> checks tenant/role permission</li>
+                  <li>Assert status, headers, and payload contract — never just <code>200</code></li>
+                </ul>
+                <p class="small">Next up: <strong>A2 · API Test Design &amp; Contracts</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A1 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A1 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Course map</title>
+    <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/css/theme.css" />
+    <link rel="stylesheet" href="assets/css/site.css" />
+    <link rel="stylesheet" href="assets/css/search.css" />
+    <script src="assets/js/course.config.js"></script>
+    <script src="assets/js/course.js"></script>
+    <script src="assets/vendor/minisearch/minisearch.js"></script>
+    <script src="assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="assets/js/search.js"></script>
+    <script defer src="assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body x-data="courseMap()" x-init="document.title = cfg.title + ' · Course map'">
+    <header class="site-header">
+      <img class="logo" src="assets/img/logo.svg" alt="" />
+      <span class="site-title" x-text="cfg.title"></span>
+      <div class="spacer"></div>
+      <a class="site-search" href="search.html" onclick="if (window.CourseSearch) { event.preventDefault(); CourseSearch.open(); }"
+         title="Search the course (shortcut /)">⌕ Search <kbd>/</kbd></a>
+      <div class="toggles" role="group" aria-label="Display options">
+        <button class="toggle" type="button" data-pref="mode:self" @click="toggle('mode')" title="Self-paced: explanations under each slide, checks required to move on">Self-paced</button>
+        <template x-if="cfg.decoder"><button class="toggle" type="button" data-pref="ts" @click="toggle('ts')" :title="'Show the ' + cfg.decoder.title.replace(/^\S+\s/, '') + ' notes'" x-text="cfg.decoder.toggle"></button></template>
+        <button class="toggle" type="button" data-pref="theme:dark" @click="toggle('theme')">Dark</button>
+      </div>
+    </header>
+
+    <main class="site-main">
+      <section class="hero">
+        <div>
+          <p class="eyebrow" x-text="cfg.eyebrow"></p>
+          <h1 x-text="cfg.heading"></h1>
+          <p class="lede" x-html="cfg.lede"></p>
+          <div class="hero-actions">
+            <a class="btn" :href="nextUp.href" x-text="nextUp.label"></a>
+            <a class="btn secondary" href="#how">How this course works</a>
+          </div>
+          <form class="hero-search" role="search" action="search.html">
+            <label for="hero-q" x-text="'Need a refresher? Search every slide' + (hasIndex ? ', ' + cfg.search.indexNoun : '') + ' and lab'"></label>
+            <div class="hero-search-row">
+              <input id="hero-q" name="q" type="search" autocomplete="off" spellcheck="false" :placeholder="'e.g. a keyword' + (hasIndex ? ' or ' + (/^[aeiou]/i.test(cfg.search.indexNoun) ? 'an ' : 'a ') + cfg.search.indexNoun + ' name' : '')" />
+              <button class="btn secondary" type="submit">Search</button>
+            </div>
+            <a class="small" href="search.html#api" x-show="hasIndex" x-text="'Browse the ' + cfg.search.indexLabel + ' →'"></a>
+          </form>
+        </div>
+        <div class="hero-stats" aria-label="Your progress">
+          <template x-for="t in trackKeys" :key="t">
+            <div class="hero-stat">
+              <span class="label" x-text="tracks[t].name"></span>
+              <span class="num"><b x-text="summary(t).done"></b> / <span x-text="summary(t).total"></span></span>
+              <span class="bar" role="progressbar" :aria-valuenow="summary(t).done" aria-valuemin="0" :aria-valuemax="summary(t).total" :aria-label="tracks[t].name + ' modules complete'">
+                <span :style="'width:' + (summary(t).total ? (100 * summary(t).done / summary(t).total) : 0) + '%'"></span>
+              </span>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <template x-for="t in trackKeys" :key="t">
+        <section class="track" :aria-labelledby="'track-' + t">
+          <div class="track-head">
+            <div>
+              <p class="eyebrow" x-text="tracks[t].eyebrow"></p>
+              <h2 :id="'track-' + t" x-text="tracks[t].name"></h2>
+              <p class="muted" x-text="tracks[t].blurb"></p>
+            </div>
+            <div class="cert-box" :class="{ ready: summary(t).complete }">
+              <template x-if="summary(t).complete">
+                <a class="btn" :href="'certificate.html?track=' + t">🎓 Claim your certificate</a>
+              </template>
+              <template x-if="!summary(t).complete">
+                <p class="small muted"><span aria-hidden="true">🎓</span> Certificate unlocks after
+                  <b x-text="summary(t).total - summary(t).done"></b> more module(s)</p>
+              </template>
+            </div>
+          </div>
+
+          <ol class="module-grid">
+            <template x-for="m in modules.filter(x => x.track === t)" :key="m.id">
+              <li class="module" :class="[status(m.id), built(m.id) ? '' : 'soon', m.capstone ? 'capstone' : '']">
+                <a :href="built(m.id) ? m.href : null" :aria-disabled="!built(m.id)" :tabindex="built(m.id) ? 0 : -1">
+                  <span class="code" x-text="m.code"></span>
+                  <span class="title" x-text="m.title"></span>
+                  <span class="meta">
+                    <span x-text="m.mins + ' min'"></span>
+                    <template x-if="m.optional"><span class="tag">Optional</span></template>
+                    <template x-if="m.capstone"><span class="tag brand">Capstone</span></template>
+                    <template x-if="!built(m.id)"><span class="tag">Coming soon</span></template>
+                  </span>
+                  <span class="state" x-text="label(m.id)"></span>
+                </a>
+              </li>
+            </template>
+          </ol>
+        </section>
+      </template>
+
+      <section id="how" class="how">
+        <h2>How this course works</h2>
+        <div class="how-grid">
+          <div><h3>→ Main path, ↓ go deeper</h3><p>Use the arrow keys. Right follows the core path. When a slide says <em>Go deeper ↓</em>, Down opens optional detail. Skip it freely on your first pass.</p></div>
+          <template x-if="cfg.comparison || cfg.localLabel"><div><h3 x-text="cfg.comparison?.title ?? 'Two columns, every concept'"></h3><p x-text="cfg.comparison?.text ?? ('Left: ' + cfg.genericLabel + '. Right: ' + cfg.localLabel + ', a real example with its source (file and line, or document and section), so you can look at the original.')"></p></div></template>
+          <div><h3>Self-paced or presented</h3><p><b>Self-paced</b> shows an "Explain more" panel and asks you to answer each check before moving on. <b>Present</b> hides both (press <kbd>S</kbd> for speaker notes). Switch any time with <kbd>M</kbd>.</p></div>
+          <div><h3>Checks, not tests</h3><p>Short questions every few slides, with feedback that explains <em>why</em>. Retries are unlimited and only you see your results.</p></div>
+          <template x-if="cfg.decoder"><div><h3 x-text="cfg.decoder.title"></h3><p><span x-text="cfg.decoder.hint"></span> Already fluent? Switch <b x-text="cfg.decoder.toggle"></b> off.</p></div></template>
+          <div><h3>⌕ Find it again</h3><p>Press <kbd>/</kbd> anywhere to search slides<span x-text="hasIndex ? ', ' + cfg.search.indexNoun + 's' : ''"></span> and labs. Results open on the exact slide in <b>browse</b> mode: checks are optional and your progress is unchanged.</p></div>
+          <template x-if="cfg.howTabs !== false"><div><h3 x-text="cfg.howTabs?.title ?? 'macOS or Windows'"></h3><p x-text="cfg.howTabs?.text ?? 'Every command has a tab per operating system. Your choice is remembered across the whole course.'"></p></div></template>
+        </div>
+        <p class="small muted">
+          Progress is stored only in this browser (<code>localStorage</code>). Nothing is sent anywhere.
+          <button type="button" class="linkish" @click="reset()">Reset my progress</button>
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer small muted" x-html="cfg.footer"></footer>
+
+    <script>
+      document.addEventListener("alpine:init", () => {
+        Alpine.data("courseMap", () => ({
+          cfg: PWT.CFG,
+          hasIndex: !!window.SEARCH_INDEX?.docs?.some((d) => d.apis.length),
+          modules: PWT.MODULES,
+          tracks: PWT.TRACKS,
+          trackKeys: Object.keys(PWT.TRACKS),
+          tick: 0,
+          init() {
+            this.$nextTick(() => PWT.applyPrefs());
+          },
+          summary(t) {
+            this.tick;
+            return PWT.trackSummary(t);
+          },
+          status(id) {
+            this.tick;
+            return PWT.moduleStatus(id);
+          },
+          built: (id) => PWT.BUILT.has(id),
+          label(id) {
+            return { done: "✓ Complete", started: "In progress", todo: "" }[this.status(id)];
+          },
+          get nextUp() {
+            this.tick;
+            const m = PWT.MODULES.find((x) => PWT.BUILT.has(x.id) && PWT.moduleStatus(x.id) !== "done");
+            if (!m) return { href: "#how", label: "All available modules complete" };
+            const started = PWT.moduleStatus(m.id) === "started";
+            const last = PWT.state.modules[m.id]?.last ?? "";
+            return { href: m.href + (started ? last : ""), label: (started ? "Continue " : "Start ") + m.code + " · " + m.title };
+          },
+          toggle(k) {
+            const p = PWT.state.prefs;
+            if (k === "mode") PWT.setPref("mode", p.mode === "self" ? "present" : "self");
+            else if (k === "theme") PWT.setPref("theme", p.theme === "dark" ? "light" : "dark");
+            else PWT.setPref("ts", !p.ts);
+          },
+          reset() {
+            if (confirm("Clear all progress and check results in this browser?")) {
+              PWT.resetProgress();
+              this.tick++;
+            }
+          },
+        }));
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,188 @@
+/* Course map and certificate pages (non-slide pages). Builds on theme.css tokens. */
+
+body { font-size: 17px; line-height: 1.5; }
+.small { font-size: 0.88em; }
+.muted { color: var(--text-muted); }
+h1, h2, h3 { color: var(--heading); line-height: 1.15; letter-spacing: -0.01em; }
+.eyebrow {
+  color: var(--accent-text); font-weight: 700; font-size: 0.78em; letter-spacing: 0.08em;
+  text-transform: uppercase; margin: 0 0 6px;
+}
+.btn { display: inline-block; text-decoration: none; }
+.linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; cursor: pointer; }
+
+.site-header {
+  position: sticky; top: 0; z-index: 10; height: var(--toolbar-h);
+  display: flex; align-items: center; gap: 14px; padding: 0 20px;
+  background: var(--bg); border-bottom: 3px solid var(--brand);
+  font-size: 15px; line-height: 1.2;
+}
+.site-header > a { display: inline-flex; align-items: center; flex-shrink: 0; }
+.site-header .logo { height: 26px; width: auto; display: block; }
+.site-header .site-title {
+  font-weight: 700; color: var(--heading); font-size: 15px; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.site-header .spacer { flex: 1; }
+.site-header .btn { font-size: 13px; line-height: 1.2; padding: 5px 12px; }
+
+.site-main { max-width: 1160px; margin: 0 auto; padding: 0 28px 48px; }
+.site-footer { max-width: 1160px; margin: 0 auto; padding: 18px 28px 32px; border-top: 1px solid var(--border); }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1.5fr 1fr; gap: 40px; align-items: center; padding: 48px 0 32px; }
+.hero h1 { font-size: 2.5em; font-weight: 750; margin: 0 0 14px; }
+.hero .lede { font-size: 1.12em; max-width: 46ch; margin: 0 0 22px; }
+.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.hero-stats { display: grid; gap: 14px; }
+.hero-stat {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px;
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline;
+}
+.hero-stat .label { font-weight: 700; color: var(--heading); }
+.hero-stat .num { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.hero-stat .num b { font-size: 1.5em; color: var(--heading); }
+.hero-stat .bar { grid-column: 1 / -1; height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.hero-stat .bar span { display: block; height: 100%; background: var(--mark); border-radius: 999px; transition: width 0.4s; }
+
+/* Track */
+.track { padding: 28px 0; border-top: 1px solid var(--border); }
+.track-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 18px; }
+.track-head h2 { font-size: 1.8em; margin: 0 0 4px; }
+.track-head p { margin: 0; max-width: 60ch; }
+.cert-box { text-align: right; flex-shrink: 0; }
+.cert-box p { margin: 0; }
+
+.module-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px;
+}
+.module a {
+  display: grid; grid-template-rows: auto 1fr auto auto; gap: 4px; height: 100%; min-height: 138px;
+  padding: 14px 16px; border-radius: var(--radius); text-decoration: none; color: var(--text);
+  background: var(--bg); border: 1px solid var(--border); box-shadow: var(--shadow);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.module a[href]:hover { border-color: var(--brand); transform: translateY(-2px); }
+.module .code { font-weight: 800; color: var(--accent-text); font-size: 0.9em; }
+.module .title { font-weight: 700; color: var(--heading); font-size: 1.05em; line-height: 1.25; }
+.module .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.8em; color: var(--text-muted); }
+.module .tag { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text); }
+.module .tag.brand { background: var(--info-bg); color: var(--accent-text); font-weight: 700; }
+.module .state { font-size: 0.82em; font-weight: 700; min-height: 1.2em; }
+.module.done a { border-color: var(--ok); }
+.module.done .state { color: var(--ok); }
+.module.started a { border-left: 5px solid var(--brand); }
+.module.started .state { color: var(--accent-text); }
+.module.soon a { background: var(--surface); box-shadow: none; cursor: default; }
+.module.soon .title { color: var(--text-muted); }
+.module.capstone a { border-style: dashed; }
+
+/* How it works */
+.how { padding: 28px 0 0; border-top: 1px solid var(--border); }
+.how h2 { font-size: 1.6em; }
+.how-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 28px; margin-bottom: 18px; }
+.how-grid h3 { font-size: 1.02em; margin: 0 0 4px; }
+.how-grid p { margin: 0; color: var(--text); font-size: 0.95em; }
+
+@media (max-width: 860px) {
+  .hero, .how-grid { grid-template-columns: 1fr; }
+  .track-head { flex-direction: column; align-items: flex-start; }
+  .cert-box { text-align: left; }
+}
+
+/* ============================================================ Certificate */
+.cert-page { max-width: 1100px; margin: 0 auto; padding: 32px 28px 64px; }
+.cert-form {
+  max-width: 640px; margin: 0 auto 32px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 22px 26px;
+}
+.cert-form h1 { font-size: 1.6em; margin: 0 0 6px; }
+.cert-form label { display: block; font-weight: 700; color: var(--heading); margin: 14px 0 4px; }
+.cert-form .hint { font-weight: 400; color: var(--text-muted); font-size: 0.88em; }
+.cert-form input {
+  width: 100%; font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--heading);
+}
+.cert-form input:focus-visible { border-color: var(--brand); }
+.cert-form .err { color: var(--bad); font-size: 0.88em; margin: 4px 0 0; }
+.cert-form .actions { margin-top: 18px; display: flex; gap: 10px; }
+
+.certificate {
+  /* Always light: it's a printed artefact. */
+  --c-ink: #122023; --c-muted: #536468; --c-line: #d6dfdd; --c-accent: var(--cert-accent, #0d665f);
+  color: var(--c-ink); background: #ffffff;
+  aspect-ratio: 297 / 210; width: 100%; position: relative; overflow: hidden;
+  border-radius: 6px; box-shadow: 0 2px 30px rgb(0 0 0 / 18%);
+  display: grid; grid-template-rows: auto 1fr auto; padding: 5.5% 7% 4.5%;
+  font-family: var(--font);
+}
+.certificate::before {
+  content: ""; position: absolute; inset: 2.2%; border: 2px solid var(--cert-brand, #0f766e); border-radius: 4px; pointer-events: none;
+}
+.certificate::after {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1.6%; background: var(--cert-brand, #0f766e);
+}
+.certificate .c-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.certificate .c-top img { height: clamp(28px, 5vw, 54px); width: auto; }
+.certificate .c-id { font-family: var(--mono); font-size: clamp(9px, 1.05vw, 13px); color: var(--c-muted); text-align: right; }
+.certificate .c-body { align-self: center; }
+.certificate .c-kicker {
+  letter-spacing: 0.22em; text-transform: uppercase; font-weight: 700; color: var(--c-accent);
+  font-size: clamp(10px, 1.3vw, 16px); margin: 0;
+}
+.certificate .c-sub { color: var(--c-muted); font-size: clamp(11px, 1.4vw, 18px); margin: 1.2% 0 0.4%; }
+.certificate .c-name {
+  font-size: clamp(26px, 5.4vw, 66px); font-weight: 750; line-height: 1.05; margin: 0.4% 0 1.2%; color: var(--c-ink);
+  letter-spacing: -0.015em;
+}
+.certificate .c-course { font-size: clamp(13px, 1.9vw, 24px); margin: 0; }
+.certificate .c-course b { color: var(--c-ink); }
+.certificate .c-skills {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.3% 4%; margin: 2.4% 0 0; padding: 0; list-style: none;
+  font-size: clamp(9px, 1.15vw, 14px); color: var(--c-ink);
+}
+.certificate .c-skills li { margin: 0; padding-left: 1.2em; position: relative; }
+.certificate .c-skills li::before { content: "✓"; position: absolute; left: 0; color: var(--c-accent); font-weight: 700; }
+.certificate .c-foot {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; border-top: 1px solid var(--c-line); padding-top: 2%;
+  font-size: clamp(9px, 1.1vw, 14px);
+}
+.certificate .c-foot .k { display: block; color: var(--c-muted); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.08em; }
+.certificate .c-foot .v { display: block; font-weight: 700; color: var(--c-ink); overflow-wrap: anywhere; }
+.certificate .c-foot a { color: var(--c-ink); }
+.cert-actions { display: flex; justify-content: center; gap: 12px; margin: 22px 0 0; }
+.cert-locked { max-width: 640px; margin: 48px auto; text-align: center; }
+
+@media print {
+  html, body.cert-body { background: #ffffff !important; }
+  body.cert-body .site-header, .cert-form, .cert-actions, body.cert-body .site-footer, .no-print { display: none !important; }
+  .cert-page { padding: 0; max-width: none; }
+  .certificate { box-shadow: none; border-radius: 0; width: 297mm; height: 210mm; aspect-ratio: auto; }
+  .certificate .c-top img { height: 15mm; }
+  .certificate .c-id { font-size: 9pt; }
+  .certificate .c-kicker { font-size: 11pt; }
+  .certificate .c-sub { font-size: 13pt; }
+  .certificate .c-name { font-size: 44pt; }
+  .certificate .c-course { font-size: 17pt; }
+  .certificate .c-skills { font-size: 10pt; }
+  .certificate .c-foot { font-size: 10pt; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Search entry points on the course map */
+.site-search {
+  display: inline-flex; gap: 8px; align-items: center; text-decoration: none;
+  font-size: 13px; line-height: 1.2; color: var(--text-muted);
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+}
+.site-search:hover { border-color: var(--brand); color: var(--heading); }
+.site-search kbd { font-size: 11px; }
+.hero-search { margin-top: 26px; max-width: 520px; }
+.hero-search label { display: block; font-weight: 700; color: var(--heading); margin-bottom: 6px; }
+.hero-search-row { display: flex; gap: 8px; }
+.hero-search input {
+  flex: 1; font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--heading);
+}
+.hero-search input:focus-visible { border-color: var(--brand); }
+.hero-search .small { display: inline-block; margin-top: 6px; }

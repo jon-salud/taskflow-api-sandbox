@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Search</title>
+    <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/css/theme.css" />
+    <link rel="stylesheet" href="assets/css/site.css" />
+    <link rel="stylesheet" href="assets/css/search.css" />
+    <script src="assets/js/course.config.js"></script>
+    <script src="assets/js/course.js"></script>
+    <script src="assets/vendor/minisearch/minisearch.js"></script>
+    <script src="assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="assets/js/search.js"></script>
+  </head>
+  <body data-search-page="true">
+    <header class="site-header">
+      <a href="index.html"><img class="logo" src="assets/img/logo.svg" alt="Back to course map" /></a>
+      <span class="site-title" id="sp-title"></span>
+      <div class="spacer"></div>
+      <a class="btn secondary" href="index.html">Course map</a>
+    </header>
+
+    <main class="site-main sp">
+      <h1>Find it again</h1>
+      <p class="muted">Search every slide, go-deeper slide and lab, by keyword<span class="noun-only"> or by <span class="noun"></span> name</span>. Results open on the exact slide, without
+        affecting your course progress.</p>
+
+      <div class="sp-tabs" role="tablist" aria-label="Search views">
+        <button role="tab" id="tab-search" aria-controls="panel-search" aria-selected="true">Search</button>
+        <button role="tab" id="tab-api" aria-controls="panel-api" aria-selected="false" tabindex="-1"><span class="index-label">API index</span></button>
+        <button role="tab" id="tab-terms" aria-controls="panel-terms" aria-selected="false" tabindex="-1">Glossary</button>
+      </div>
+
+      <section id="panel-search" role="tabpanel" aria-labelledby="tab-search">
+        <form class="sp-form" role="search" onsubmit="return false">
+          <label class="sr-only" for="sp-q">Search the course</label>
+          <input id="sp-q" class="sp-input" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="e.g. a keyword · &quot;exact phrase&quot; · type:example · track:B" />
+        </form>
+        <div class="sp-filters">
+          <div role="group" aria-label="Type" class="sp-chips" id="sp-types"></div>
+          <div role="group" aria-label="Track" class="sp-chips" id="sp-tracks"></div>
+        </div>
+        <details class="sp-help">
+          <summary>Search tips</summary>
+          <ul class="small">
+            <li class="noun-only"><code class="ex-api">getByRole</code>: <span class="noun"></span> names find the slides that <em>use</em> them, with the slide that teaches it marked <span class="s-badge s-taught">Taught here</span>. <code class="ex-api-f">api:…</code> keeps only slides whose code uses it.</li>
+            <li><code>type:example</code> · <code>type:check</code> · <code>type:hands-on</code> · <code>type:mistake</code> · <code>type:deeper</code> · <code>type:lab</code></li>
+            <li><code>track:B</code> · <code>module:a1</code> · <code>tag:…</code> · <code>"exact phrase"</code>. Typos and partial words are fine.</li>
+            <li>Press <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> on any page for quick search.</li>
+          </ul>
+        </details>
+        <p class="s-status" id="sp-status" role="status" aria-live="polite"></p>
+        <ul class="s-list sp-results" id="sp-results" aria-label="Results"></ul>
+      </section>
+
+      <section id="panel-api" role="tabpanel" aria-labelledby="tab-api" hidden>
+        <label class="sr-only" for="sp-api-filter">Filter APIs</label>
+        <input id="sp-api-filter" class="sp-input small-input" type="search" placeholder="Filter APIs…" autocomplete="off" />
+        <p class="muted small" id="sp-api-count"></p>
+        <div class="sp-letters" id="sp-letters"></div>
+        <dl class="sp-api" id="sp-api"></dl>
+      </section>
+
+      <section id="panel-terms" role="tabpanel" aria-labelledby="tab-terms" hidden>
+        <dl class="sp-api" id="sp-terms"></dl>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        const CFG = PWT.CFG;
+        const S = window.CourseSearch;
+        const IDX = S.index;
+        document.title = CFG.title + " · Search";
+        document.getElementById("sp-title").textContent = CFG.title;
+        const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+        const q = document.getElementById("sp-q");
+        const status = document.getElementById("sp-status");
+        const results = document.getElementById("sp-results");
+
+        /* --- tabs --- */
+        const tabs = [...document.querySelectorAll('[role="tab"]')];
+        function showTab(t, focus) {
+          tabs.forEach((x) => {
+            const on = x === t;
+            x.setAttribute("aria-selected", String(on));
+            x.tabIndex = on ? 0 : -1;
+            document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
+          });
+          if (focus) t.focus();
+          try {
+            history.replaceState(null, "", location.pathname + location.search + (t.id === "tab-search" ? "" : "#" + t.id.slice(4)));
+          } catch {}
+        }
+        tabs.forEach((t, i) => {
+          t.addEventListener("click", () => showTab(t));
+          t.addEventListener("keydown", (e) => {
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            e.preventDefault();
+            showTab(tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length], true);
+          });
+        });
+
+        if (!IDX) {
+          status.textContent = "The search index hasn't been built yet. Run: node tools/build-search-index.mjs";
+          return;
+        }
+
+        /* --- filters --- */
+        const chip = (attr, val, label) => `<button type="button" class="s-chip" data-${attr}="${val}" aria-pressed="false">${esc(label)}</button>`;
+        document.getElementById("sp-types").innerHTML = ["example", "check", "hands-on", "mistake", "deeper", "lab"].map((t) => chip("type", t, S.TYPE_LABEL[t])).join("");
+        document.getElementById("sp-tracks").innerHTML = Object.entries(CFG.tracks).map(([k, t]) => chip("track", k.toLowerCase(), t.name)).join("");
+        const pressed = (sel) => [...document.querySelectorAll(sel + ' [aria-pressed="true"]')].map((b) => b.dataset.type ?? b.dataset.track);
+        document.querySelectorAll(".sp-chips").forEach((g) =>
+          g.addEventListener("click", (e) => {
+            const b = e.target.closest(".s-chip");
+            if (!b) return;
+            b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+            run();
+          })
+        );
+
+        /* --- search --- */
+        function run() {
+          const text = q.value;
+          const extra = { type: pressed("#sp-types"), track: pressed("#sp-tracks") };
+          const url = new URL(location.href);
+          text ? url.searchParams.set("q", text) : url.searchParams.delete("q");
+          try {
+            history.replaceState(null, "", url);
+          } catch {}
+          if (!text.trim() && !extra.type.length && !extra.track.length) {
+            let top = S.apiCounts().slice(0, 12).map(([a]) => a);
+            if (!top.length) {
+              const t = new Map();
+              IDX.docs.forEach((d) => d.terms.forEach((x) => t.set(x, (t.get(x) ?? 0) + 1)));
+              top = [...t].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([x]) => x);
+            }
+            status.innerHTML = top.length ? `Popular: ${top.map((a) => `<button type="button" class="s-try">${esc(a)}</button>`).join(" ")}` : "";
+            status.querySelectorAll(".s-try").forEach((b) => b.addEventListener("click", () => { q.value = b.textContent; run(); }));
+            results.innerHTML = "";
+            return;
+          }
+          const res = S.search(text, extra);
+          status.textContent = res.length ? `${res.length} result${res.length === 1 ? "" : "s"}` : "No results. Try fewer words, a shorter word, or remove a filter.";
+          // Carry the query to the deck so "Back to search" returns here
+          results.innerHTML = S.renderResults(res, "", { limit: 120, asListbox: false, query: text });
+        }
+        q.addEventListener("input", run);
+        q.value = new URLSearchParams(location.search).get("q") ?? "";
+        run();
+
+        /* --- Index of the topic's vocabulary (APIs, commands, …), named in course.config.js search.indexLabel --- */
+        const SC = PWT.CFG.search;
+        if (SC.pagePlaceholder) document.getElementById("sp-q").placeholder = SC.pagePlaceholder;
+        document.querySelectorAll(".index-label").forEach((e) => (e.textContent = SC.indexLabel));
+        document.querySelectorAll(".noun").forEach((e) => (e.textContent = SC.indexNoun));
+        if (!IDX.docs.some((d) => d.apis.length)) {
+          // No code in this course (e.g. soft skills): hide the index tab and its mentions
+          document.getElementById("tab-api").hidden = true;
+          document.querySelectorAll(".noun-only").forEach((e) => (e.hidden = true));
+        }
+        // Tip examples use the course's own most-used API, not a hard-coded one
+        const topApi = S.apiCounts()[0]?.[0];
+        if (topApi) {
+          document.querySelectorAll(".ex-api").forEach((e) => (e.textContent = topApi));
+          document.querySelectorAll(".ex-api-f").forEach((e) => (e.textContent = "api:" + topApi));
+        }
+        const apiFilter = document.getElementById("sp-api-filter");
+        if (apiFilter) apiFilter.placeholder = `Filter ${SC.indexNoun}s…`;
+        const apiFilterLabel = document.querySelector('label[for="sp-api-filter"]');
+        if (apiFilterLabel) apiFilterLabel.textContent = `Filter ${SC.indexNoun}s`;
+        /* --- API index --- */
+        const apis = new Map();
+        IDX.docs.forEach((d) =>
+          d.apis.forEach((a) => {
+            if (!apis.has(a)) apis.set(a, []);
+            apis.get(a).push(d);
+          })
+        );
+        const sorted = [...apis.keys()].sort((a, b) => a.replace(/^@/, "").localeCompare(b.replace(/^@/, ""), undefined, { sensitivity: "base" }));
+        function renderApi(filter = "") {
+          const f = filter.toLowerCase();
+          const list = sorted.filter((a) => a.toLowerCase().includes(f));
+          document.getElementById("sp-api-count").textContent = `${list.length} ${SC.indexNoun}${list.length === 1 ? "" : "s"} used in the course`;
+          const letters = [...new Set(list.map((a) => a.replace(/^@/, "")[0].toUpperCase()))];
+          document.getElementById("sp-letters").innerHTML = letters.map((l) => `<a href="#api-${l}">${l}</a>`).join("");
+          let cur = "";
+          document.getElementById("sp-api").innerHTML = list
+            .map((a) => {
+              const L = a.replace(/^@/, "")[0].toUpperCase();
+              const anchor = L !== cur ? ` id="api-${L}"` : "";
+              cur = L;
+              const docs = apis.get(a);
+              const taught = docs.find((d) => (d.title + " " + d.kicker).toLowerCase().includes(a.toLowerCase()));
+              const mods = new Map();
+              docs.forEach((d) => {
+                const k = d.module + d.path;
+                if (!mods.has(k) || d === taught) mods.set(k, d);
+              });
+              return `<dt${anchor}><button type="button" class="linkish" data-api="${esc(a)}"><code>${esc(a)}</code></button></dt><dd>${[...mods.values()]
+                .map((d) => `<a href="${esc(S.href(d, "", [a.toLowerCase()]))}"${taught && d === taught ? ' class="taught" title="Taught here"' : ""}>${esc(d.mcode)}</a>`)
+                .join(" ")} <span class="muted">· ${docs.length} slide${docs.length === 1 ? "" : "s"}</span></dd>`;
+            })
+            .join("");
+        }
+        renderApi();
+        document.getElementById("sp-api-filter").addEventListener("input", (e) => renderApi(e.target.value));
+        document.getElementById("sp-api").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-api]");
+          if (!b) return;
+          q.value = "api:" + b.dataset.api;
+          showTab(tabs[0]);
+          run();
+          q.focus();
+        });
+
+        /* --- Glossary --- */
+        const terms = new Map();
+        IDX.docs.forEach((d) => d.terms.forEach((t) => {
+          const k = t.toLowerCase();
+          if (!terms.has(k)) terms.set(k, { t, docs: [] });
+          terms.get(k).docs.push(d);
+        }));
+        document.getElementById("sp-terms").innerHTML = [...terms.values()]
+          .sort((a, b) => a.t.localeCompare(b.t, undefined, { sensitivity: "base" }))
+          .map(({ t, docs }) => `<dt>${esc(t)}</dt><dd>${[...new Map(docs.map((d) => [d.id, d])).values()].slice(0, 6).map((d) => `<a href="${esc(S.href(d, "", [t.toLowerCase()]))}">${esc(d.mcode)} · ${esc(d.title)}</a>`).join(" · ")}</dd>`)
+          .join("") || `<p class="muted">No glossary terms yet. Mark terms with <code>&lt;dfn data-term&gt;</code> in the decks.</p>`;
+
+        const h = location.hash.slice(1);
+        const t = tabs.find((x) => x.id === "tab-" + h);
+        if (t && !t.hidden) showTab(t);
+        else q.focus();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A4 · Automated Functional Testing</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="a4" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track A · Foundations · Module A4</span>
+            <h1>Automated Functional Testing</h1>
+            <p class="lead">Turn manual API checks into fast, isolated Playwright (TS) or <code>pytest</code> suites that pass in any order.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Isolate every test's D1 rows with a unique <code>X-Session-Id</code> and reset teardown</li>
+                <li>Write full CRUD and negative (<code>400</code>/<code>422</code>) tests against <code>http://127.0.0.1:8787</code></li>
+                <li>Assert HTTP status, headers (<code>Location</code>), JSON fields, and <code>error.code</code></li>
+              </ul>
+              <p class="muted small">About 60 minutes · 5 checks · 1 hands-on step</p>
+            </div>
+            <aside class="notes"><p>Pick your preferred language with the Playwright (TS) / pytest (Python) tabs — your choice stays saved across the course.</p></aside>
+          </section>
+
+          <!-- 2. 60-second recap from A3 -->
+          <section>
+            <span class="kicker">60-second recap · from A3</span>
+            <h2>Before we start</h2>
+            <div class="check" data-check="a4-recap" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">When turning an A3 exploratory check into a bug report or automated test, which practice keeps retries safe and credentials out of Git?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Commit a working Bearer JWT in your test helper and omit <code>Idempotency-Key</code> on <code>POST</code> retries</button>
+                <button @click="pick(1)" :class="cls(1)">Log in or read credentials from env at runtime, pass <code>Idempotency-Key</code> on retried <code>POST</code>s, and attach a minimal repro</button>
+                <button @click="pick(2)" :class="cls(2)">Paste full production logs into the collection and check only response time</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Committed tokens leak credentials, and retried <code>POST</code>s without <code>Idempotency-Key</code> create duplicate tasks.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Runtime login/env vars protect secrets, <code>Idempotency-Key</code> makes <code>POST</code> retries safe, and minimal repros isolate the bug.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Raw logs can expose tokens/PII, and timing alone never proves functional behavior.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from Module A3: safe retries, minimal reproducible bug reports, and zero committed tokens.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"It passed alone, then failed in the suite!"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Order-dependent suite</span>
+                <pre class="tight"><code class="language-typescript" data-trim><script type="text/template">
+// Both tests share the default "public-demo" session
+test("1. delete starter task", async ({ request }) => {
+  const r = await request.delete("/api/v1/tasks/tsk_acme_1", { headers });
+  expect(r.status()).toBe(204);
+});
+
+test("2. read starter task", async ({ request }) => {
+  const r = await request.get("/api/v1/tasks/tsk_acme_1", { headers });
+  expect(r.status()).toBe(200); // -> 404 TASK_NOT_FOUND!
+});
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="a4-hook" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Test 2 passes when run alone, but fails with <code>404</code> right after Test 1. Why?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)"><code>GET /api/v1/tasks/:id</code> only works once per Bearer token</button>
+                  <button @click="pick(1)" :class="cls(1)">Both tests share <code>public-demo</code>, so Test 1's <code>DELETE</code> breaks Test 2</button>
+                  <button @click="pick(2)" :class="cls(2)">Playwright caches <code>404</code> responses between tests</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Tokens carry identity, not read quotas — the row itself was deleted.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Omitting <code>X-Session-Id</code> puts both tests in <code>public-demo</code>, creating an order-dependent failure.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">The server really returned <code>404</code> because Test 1 removed <code>tsk_acme_1</code> from the shared session.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: shared state makes tests pass in isolation and fail in CI or parallel runs.</p></aside>
+          </section>
+
+          <!-- 4. Core concept + Mermaid + Go deeper -->
+          <section>
+            <section>
+              <span class="kicker">The idea</span>
+              <p class="analogy">An isolated <code>X-Session-Id</code> is like a private hotel room: every test checks into fresh fixtures and leaves zero mess for the next guest.</p>
+              <div class="cols">
+                <div class="small">
+                  <p><dfn data-term data-def="Running each test with its own fresh state and session ID so tests pass in any order or in parallel." tabindex="0">Test isolation</dfn> guarantees Test A can never mutate rows read by Test B, even under parallel workers.</p>
+                  <p>A <dfn data-term data-def="Reusable setup and teardown logic (auth token, unique X-Session-Id, cleanup reset) wrapped around each test." tabindex="0">fixture</dfn> generates a unique session ID before the test runs and calls <code>/api/v1/sandbox/reset</code> in teardown.</p>
+                </div>
+                <div class="mermaid">
+flowchart LR
+  A["beforeEach:<br/>unique X-Session-Id + login"] --> B["Arrange / Act / Assert<br/>status + headers + body"]
+  B --> C["afterEach:<br/>reset or cleanup"]
+                </div>
+              </div>
+              <span class="go-deeper">Fixture patterns &amp; parallel safety</span>
+              <aside class="notes"><p>Press ↓ for common fixture pitfalls, or → to see isolated CRUD and negative testing side by side.</p></aside>
+            </section>
+            <section>
+              <span class="kicker">🔍 Go deeper · Isolation</span>
+              <h2>Common test-isolation traps</h2>
+              <table class="ref">
+                <tr><th>Trap</th><th>Symptom</th><th>TaskFlow fix</th></tr>
+                <tr><td>No <code>X-Session-Id</code> header</td><td>Tests collide on <code>public-demo</code></td><td>Generate <code>a4-&lt;uuid&gt;</code> per test</td></tr>
+                <tr><td>Fixed <code>Idempotency-Key</code></td><td>Re-runs replay stale cached task</td><td>Include test UUID in <code>Idempotency-Key</code></td></tr>
+                <tr><td>Mutating <code>tsk_acme_1</code> directly</td><td>Next assertion sees wrong status</td><td><code>POST</code> your own fresh task first</td></tr>
+                <tr><td>Skipping teardown on fail</td><td>D1 fills with leftover rows</td><td>Reset inside <code>afterEach</code> / <code>finally</code></td></tr>
+              </table>
+              <aside class="notes"><p>Generating your own IDs and resetting in finally/afterEach keeps parallel suites deterministic.</p></aside>
+            </section>
+          </section>
+
+          <!-- 5. Side-by-side: Raw HTTP | Worked example (CRUD + negative 400/422) -->
+          <section>
+            <span class="kicker">Worked example · Isolated CRUD + negative</span>
+            <h2>Raw HTTP beside isolated test code</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Raw HTTP (one isolated session)</div>
+                <pre class="tight"><code class="language-http" data-trim><script type="text/template">
+# 1. Create fresh task -> 201 + Location
+POST /api/v1/tasks HTTP/1.1
+Authorization: Bearer <token>
+X-Session-Id: a4-9f3c
+
+{"title":"Ship A4 suite","priority":"high"}
+
+# 2. Negative validation -> 400 VALIDATION_ERROR
+POST /api/v1/tasks HTTP/1.1
+Authorization: Bearer <token>
+X-Session-Id: a4-9f3c
+
+{"title":"a"}
+
+# 3. Teardown -> 200 reset
+POST /api/v1/sandbox/reset HTTP/1.1
+X-Session-Id: a4-9f3c
+                </script></code></pre>
+              </div>
+              <div>
+                <div class="col-title accent">Worked example</div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts"><pre class="xs"><code class="language-typescript" data-trim data-line-numbers="1-4|6-11|12-13"><script type="text/template">
+test("CRUD + 400 validation", async ({ request }) => {
+  const sid = `a4-${crypto.randomUUID()}`;
+  const tok = await loginAs(request, "alice@acme.test", process.env.ALICE_PASS ?? "demo-alice-pass");
+  const h = { Authorization: `Bearer ${tok}`, "X-Session-Id": sid };
+  try {
+    const c = await request.post(`${BASE}/api/v1/tasks`, { headers: h, data: { title: "Ship A4", priority: "high" } });
+    expect(c.status()).toBe(201);
+    const { task } = await c.json();
+    expect((await request.patch(`${BASE}/api/v1/tasks/${task.id}`, { headers: h, data: { status: "done" } })).status()).toBe(200);
+    const bad = await request.post(`${BASE}/api/v1/tasks`, { headers: h, data: { title: "a" } });
+    expect(bad.status()).toBe(400);
+  } finally {
+    await request.post(`${BASE}/api/v1/sandbox/reset`, { headers: { "X-Session-Id": sid } });
+  }
+});
+                  </script></code></pre></div>
+                  <div data-tab-panel="py"><pre class="xs"><code class="language-python" data-trim data-line-numbers="1-4|6-11|12-13"><script type="text/template">
+def test_crud_and_negative(client: httpx.Client):
+    sid = f"a4-{uuid.uuid4().hex[:8]}"
+    tok = login_as(client, "alice@acme.test", os.getenv("ALICE_PASS", "demo-alice-pass"))
+    h = {"Authorization": f"Bearer {tok}", "X-Session-Id": sid}
+    try:
+        r = client.post("/api/v1/tasks", headers=h, json={"title": "Ship A4", "priority": "high"})
+        assert r.status_code == 201
+        tid = r.json()["task"]["id"]
+        assert client.patch(f"/api/v1/tasks/{tid}", headers=h, json={"status": "done"}).status_code == 200
+        bad = client.post("/api/v1/tasks", headers=h, json={"title": "a"})
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    finally:
+        client.post("/api/v1/sandbox/reset", headers={"X-Session-Id": sid})
+                  </script></code></pre></div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Notice how both examples use synthetic demo fallback credentials for the local sandbox and wrap teardown in finally.</p></aside>
+          </section>
+
+          <!-- 6. Side-by-side: Assertion anatomy + .ts-decoder -->
+          <section>
+            <span class="kicker">Assertion anatomy</span>
+            <h2>Assert status, headers, body &amp; <code>error.code</code></h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Four layers to verify</div>
+                <ul class="small">
+                  <li><strong>Status:</strong> exact <code>201</code> or <code>422</code>, never just <code>ok</code></li>
+                  <li><strong>Headers:</strong> <code>Location</code> points to <code>/api/v1/tasks/tsk_...</code></li>
+                  <li><strong>JSON body:</strong> contract fields like <code>task.id</code> &amp; <code>status</code></li>
+                  <li><strong>Error contract:</strong> stable <code>error.code</code> string</li>
+                </ul>
+                <div class="ts-decoder">
+                  <dl>
+                    <dt>Location</dt><dd>URI of the created task on <code>201</code>.</dd>
+                    <dt>error.code</dt><dd>Machine code like <code>INVALID_STATE_TRANSITION</code> (not fragile prose).</dd>
+                  </dl>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Complete assertion pair</div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts"><pre class="tight"><code class="language-typescript" data-trim data-line-numbers="1-5|7-11"><script type="text/template">
+// Happy create: status + Location + JSON body
+expect(created.status()).toBe(201);
+expect(created.headers()["location"]).toMatch(/^\/api\/v1\/tasks\/tsk_/);
+const { task } = await created.json();
+expect(task).toMatchObject({ title: "Ship A4 suite", status: "todo", priority: "high" });
+
+// Negative 422: done -> in_progress guard
+const badMove = await request.patch(`${BASE}/api/v1/tasks/${task.id}`, {
+  headers: h, data: { status: "in_progress" },
+});
+expect(badMove.status()).toBe(422);
+expect((await badMove.json()).error.code).toBe("INVALID_STATE_TRANSITION");
+                  </script></code></pre></div>
+                  <div data-tab-panel="py"><pre class="tight"><code class="language-python" data-trim data-line-numbers="1-5|7-10"><script type="text/template">
+# Happy create: status + Location + JSON body
+assert r.status_code == 201
+assert r.headers["location"].startswith("/api/v1/tasks/tsk_")
+task = r.json()["task"]
+assert task["title"] == "Ship A4 suite" and task["status"] == "todo"
+
+# Negative 422: done -> in_progress guard
+bad_move = c.patch(f"/api/v1/tasks/{task['id']}", headers=h, json={"status": "in_progress"})
+assert bad_move.status_code == 422
+assert bad_move.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+                  </script></code></pre></div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Asserting error.code instead of error.message prevents flaky tests when human-readable wording is refined.</p></aside>
+          </section>
+
+          <!-- 7. Faded example: blank -->
+          <section>
+            <span class="kicker">Your turn · faded example</span>
+            <h2>Name the session isolation header</h2>
+            <div class="check" data-check="a4-blank" x-data="blank(['X-Session-Id', 'x-session-id'])">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">Which header should each test generate uniquely so parallel suites never collide in TaskFlow's D1 database?</p>
+              <form class="blank-line" @submit.prevent="submit()">
+                headers: { Authorization: `Bearer ${token}`, "<input x-model="value" aria-label="Session isolation header name" autocomplete="off" spellcheck="false" :disabled="passed" />": sid }
+                <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
+              </form>
+              <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> Passing a unique <code>X-Session-Id</code> per test gives every run its own D1 partition.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="result === 'wrong'">Not quite. Check the header name from Slide 3 and Slide 4 that partitions TaskFlow sessions.</p>
+            </div>
+            <aside class="notes"><p>HTTP headers are case-insensitive, so either X-Session-Id or x-session-id is accepted here.</p></aside>
+          </section>
+
+          <!-- 8. Parsons: order an isolated CRUD test -->
+          <section>
+            <span class="kicker">Check · put in order</span>
+            <h2>Order an isolated CRUD test</h2>
+            <script type="application/json" id="a4-order-lines">
+              [
+                "Generate unique X-Session-Id & acquire token",
+                "POST a fresh task and assert 201 + Location",
+                "PATCH/GET the task and assert updated fields",
+                "Reset session or DELETE task in teardown"
+              ]
+            </script>
+            <div class="check" data-check="a4-order" x-data="parsons('a4-order-lines')">
+              <span class="badge" x-text="badge"></span>
+              <ol class="parsons" :class="{ checked }">
+                <template x-for="(it, i) in items" :key="it.id">
+                  <li :draggable="!passed" @dragstart="dragStart(i, $event)" @dragover.prevent="dragOver(i)" @dragend="dragEnd()"
+                      :class="checked ? (inPlace(i) ? 'in-place' : 'out-place') : ''">
+                    <span class="grip" aria-hidden="true">⠿</span>
+                    <span class="txt" x-text="it.t"></span>
+                    <button class="mv" data-d="-1" :disabled="passed || i === 0" @click="move(i, -1)" :aria-label="'Move up: ' + it.t">↑</button>
+                    <button class="mv" data-d="1" :disabled="passed || i === items.length - 1" @click="move(i, 1)" :aria-label="'Move down: ' + it.t">↓</button>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn" @click="check()" x-show="!passed">Check order</button>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="checked && !passed" x-text="correctCount + ' of ' + items.length + ' in the right place (green).'"></p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Well done.</strong> Isolate &amp; auth → create → update/verify → reset teardown keeps every run independent.</p>
+            </div>
+            <aside class="notes"><p>This four-step lifecycle is the backbone for Option 1 and Option 3 in the A5 capstone.</p></aside>
+          </section>
+
+          <!-- 9. Hands-on: run single TS or pytest file against Local Twin -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 10 minutes</span>
+            <h2>Run an isolated suite against Local Twin</h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Confirm TaskFlow Local Twin is running on <code>http://127.0.0.1:8787</code> (<code>npm run dev</code> in <code>api-testing/sandbox/</code>).</li>
+                <li>Create a test file outside <code>sandbox/</code> using the Slide 5–6 CRUD + <code>400</code>/<code>422</code> assertions.</li>
+                <li>Run that single file and verify green output — then re-send with <code>X-Bug-Mode: schema-drift</code> to prove it fails when fields drift.</li>
+              </ol>
+              <div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts">
+                    <pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+# Run a single Playwright API spec (outside sandbox/)
+npx playwright test tasks.spec.ts --reporter=line
+                    </script></code></pre>
+                    <div class="terminal">$ npx playwright test tasks.spec.ts --reporter=line
+Running 2 tests using 1 worker
+  <span class="ok">2 passed</span> (410ms)</div>
+                  </div>
+                  <div data-tab-panel="py">
+                    <pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+# Run a single pytest + httpx test file
+pytest test_tasks.py -v
+                    </script></code></pre>
+                    <div class="terminal">$ pytest test_tasks.py -v
+test_tasks.py::test_crud_and_negative_validation <span class="ok">PASSED</span>
+<span class="ok">1 passed</span> in 0.28s</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Always run a single file during authoring for fast feedback, and prove your assertions catch a fault before trusting green output.</p></aside>
+          </section>
+
+          <!-- 10. Final check: spot the bad test -->
+          <section>
+            <span class="kicker">Final check</span>
+            <h2>Spot the two test smells</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Fragile + shallow</span>
+                <pre class="xs"><code class="language-typescript" data-trim><script type="text/template">
+// Uses sharedTaskId from a previous test, no X-Session-Id
+test("updates task status", async ({ request }) => {
+  const res = await request.patch(`/api/v1/tasks/${sharedTaskId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { status: "done" },
+  });
+  expect(res.status()).toBe(200);
+});
+                </script></code></pre>
+                <div class="callout warn"><p>Coupling to another test's ID breaks isolated runs, while checking only <code>200</code> misses wrong field values.</p></div>
+              </div>
+              <div class="check" data-check="a4-final" x-data="quiz(2)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">What are the two biggest defects in this test?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">It uses <code>PATCH</code> instead of <code>POST</code> and hardcodes <code>status: "done"</code></button>
+                  <button @click="pick(1)" :class="cls(1)">It sends a JSON body with <code>Authorization</code>, which HTTP forbids</button>
+                  <button @click="pick(2)" :class="cls(2)">It relies on a prior test's <code>sharedTaskId</code> without isolation and only asserts <code>status === 200</code></button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>PATCH</code> with <code>{"status":"done"}</code> is valid; the bug is test coupling and missing body assertions.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Bearer headers and JSON bodies work together on every authenticated write.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Every test should create or seed its own isolated task and assert the updated response contract.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Fixing both smells prepares you directly for the A5 Foundations Capstone.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up -->
+          <section>
+            <span class="kicker">Wrap-up</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Isolate every test with a unique <code>X-Session-Id</code> and reset in teardown</li>
+                  <li>Verify happy CRUD plus negative <code>400</code>/<code>422</code> validation &amp; state guards</li>
+                  <li>Assert status, <code>Location</code>/headers, JSON fields, and <code>error.code</code></li>
+                </ul>
+                <p class="small">Next up: <strong>A5 · Foundations Capstone</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Checks passed in this module</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark A4 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>A4 complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Progress is saved in this browser.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>

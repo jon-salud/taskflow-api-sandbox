@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B3 · CI/CD Gates &amp; Flakiness Triage (R3 Pre-work)</title>
+    <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reset.css" />
+    <link rel="stylesheet" href="../assets/vendor/reveal/reveal.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <link rel="stylesheet" href="../assets/css/search.css" />
+    <script src="../assets/js/course.config.js"></script>
+    <script src="../assets/js/course.js"></script>
+    <script src="../assets/vendor/minisearch/minisearch.js"></script>
+    <script src="../assets/js/search-index.js" onerror="window.SEARCH_INDEX = null"></script>
+    <script src="../assets/js/search.js"></script>
+    <script defer src="../assets/vendor/alpine/alpine.min.js"></script>
+  </head>
+  <body>
+    <header class="pwt-toolbar" data-module="b3" data-root="../"></header>
+
+    <main class="pwt-stage">
+      <div class="reveal">
+        <div class="slides">
+          <!-- 1. Title (R3 Pre-work + Job Aid) -->
+          <section class="title-slide">
+            <img class="logo-lg" src="../assets/img/logo.svg" alt="TaskFlow API Testing logo" />
+            <span class="kicker">Track B · Practitioner · Module B3 (R3 Pre-work)</span>
+            <h1>CI/CD Gates &amp; Flakiness Triage</h1>
+            <p class="lead">Keep broken contracts, auth regressions, and leaked secrets out of <code>main</code> — without normalizing red builds.</p>
+            <div class="objectives">
+              <strong>By the end you can:</strong>
+              <ul>
+                <li>Wire non-bypassable GitHub Actions API gates against the TaskFlow Local Twin</li>
+                <li>Triage a failed CI job into a deterministic bug vs. a state or timing flake</li>
+                <li>Quarantine rare flakes with a tracked ticket &amp; expiry instead of silencing gates</li>
+              </ul>
+              <p class="muted small">About 60 minutes (deck + fork lab) · 5 checks · 1 hands-on step</p>
+            </div>
+            <div class="callout warn">
+              <p><strong>R3 Static HTML Boundary:</strong> Self-study pre-work &amp; job aid only — non-certifying. Outside-the-deck GitHub Actions fork lab required (<a href="../labs/b3-cicd-gates.md">labs/b3-cicd-gates.md</a>).</p>
+            </div>
+            <aside class="notes"><p>R3 modules carry high operational consequence: passing this HTML deck is pre-work only. Complete the external GitHub Actions fork lab to verify your gate actually fails closed.</p></aside>
+          </section>
+
+          <!-- 2. 60-second recap from B2 -->
+          <section>
+            <span class="kicker">60-second recap · from B2</span>
+            <h2>Before we wire CI gates</h2>
+            <div class="check" data-check="b3-recap" x-data="quiz(1)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">In Module B2, you stubbed an external dependency and tested TaskFlow's <code>X-Bug-Mode: schema-drift</code>. Why must CI still run contract checks against the real Local Twin?</p>
+              <div class="options">
+                <button @click="pick(0)" :class="cls(0)">Handwritten HTTP stubs automatically update whenever backend fields change</button>
+                <button @click="pick(1)" :class="cls(1)">Handwritten mocks drift silently when the server renames fields like <code>priority</code> → <code>urgency</code> or alters types</button>
+                <button @click="pick(2)" :class="cls(2)">Mocks only work in Python and cannot run inside GitHub Actions</button>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Static mocks never update themselves — that hidden mismatch is mock drift.</p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Unit mocks isolate dependencies fast, while a Local Twin CI gate catches real OpenAPI and payload drift.</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Both TS and Python support mocks; the real risk is mocked assumptions diverging from the server.</p>
+            </div>
+            <aside class="notes"><p>Spaced retrieval from Module B2: stubs speed up isolated logic tests, but live-twin contract checks stop schema drift before merge.</p></aside>
+          </section>
+
+          <!-- 3. Productive-failure hook -->
+          <section>
+            <span class="kicker">Puzzle first</span>
+            <h2>"Just unblock Friday's deploy"</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Quick workaround in PR #412</span>
+                <pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
+- name: Run TaskFlow API gate
+  continue-on-error: true # unblock Friday deploy
+  run: npm run verify
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="b3-hook" x-data="quiz(1)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">A developer adds <code>continue-on-error: true</code> to a flaky CI API job on Friday. What happens next week when a real auth bug breaks <code>GET /api/v1/tasks</code>?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">GitHub Actions blocks the PR automatically on the second failure</button>
+                  <button @click="pick(1)" :class="cls(1)">The workflow reports green and ships the breaking bug silently to production</button>
+                  <button @click="pick(2)" :class="cls(2)">Wrangler rolls back the migration before merge</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">GitHub Actions never tracks failure history to override <code>continue-on-error: true</code>.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> Masking a gate turns a loud safety net into silent theater — real regressions sail straight into prod.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Wrangler has no awareness of PR checks; a green workflow lets the merge proceed.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Productive failure: temporary workarounds in CI YAML almost always become permanent blind spots.</p></aside>
+          </section>
+
+          <!-- 4. Core rule & Critical-Error Auto-Fail Boundary -->
+          <section>
+            <span class="kicker">Core rule &amp; boundary</span>
+            <h2>Release gates fail closed, never silent</h2>
+            <p class="analogy">A CI release gate is an aircraft pre-flight check: taping over a warning light doesn't fix the engine.</p>
+            <p class="small">A <dfn data-term data-def="An automated CI check (tests, contract verification, BOLA guard) that must exit 0 before code can merge or deploy." tabindex="0">release gate</dfn> must reject broken builds automatically. A <dfn data-term data-def="A test that passes and fails inconsistently on the same commit due to shared state, timing races, or unstable external dependencies." tabindex="0">flaky test</dfn> destroys trust in that signal until fixed or properly quarantined.</p>
+            <div class="callout warn">
+              <p><strong>Critical-Error Auto-Fail Boundary:</strong></p>
+              <ul class="small">
+                <li><strong>Never mask failing release gates</strong> with <code>continue-on-error: true</code>, <code>|| true</code>, or deleted assertions.</li>
+                <li><strong>Never echo secrets in CI logs</strong> (e.g. <code>SANDBOX_SIGNING_SECRET</code> or Bearer JWTs via <code>echo</code>, <code>env</code>, or <code>set -x</code>).</li>
+                <li><strong>Always target Local Twin in CI</strong> (<code>--local</code> D1 + <code>127.0.0.1:8787</code>), never production or shared staging.</li>
+              </ul>
+            </div>
+            <aside class="notes"><p>These three rules are hard boundaries in both team PR reviews and the R3 fork lab rubric.</p></aside>
+          </section>
+
+          <!-- 5. Side-by-side: Rule | Grey-area case -->
+          <section>
+            <span class="kicker">Rule vs. grey-area case</span>
+            <h2>Clean CI gate beside sneaky bypasses</h2>
+            <div class="cols wide-right">
+              <div>
+                <div class="col-title">Rule · Clean GitHub Actions job</div>
+                <div class="tabset" data-group="lang">
+                  <div data-tab-panel="ts"><pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
+- name: Start Local Twin &amp; run Playwright + verify
+  env:
+    SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
+  run: |
+    cd api-testing/sandbox
+    npx wrangler d1 migrations apply DB --local --yes
+    npx wrangler dev --port 8787 &amp;
+    npx wait-on http://127.0.0.1:8787/health -t 20000
+    npx playwright test --project=api
+    npm run verify
+                  </script></code></pre></div>
+                  <div data-tab-panel="py"><pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
+- name: Start Local Twin &amp; run pytest + verify
+  env:
+    SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
+  run: |
+    cd api-testing/sandbox
+    npx wrangler d1 migrations apply DB --local --yes
+    npx wrangler dev --port 8787 &amp;
+    timeout 20 bash -c 'until curl -sf http://127.0.0.1:8787/health; do sleep 1; done'
+    pytest tests/api -q
+    npm run verify
+                  </script></code></pre></div>
+                </div>
+              </div>
+              <div>
+                <div class="col-title accent">Grey-area case · Sneaky gate bypasses</div>
+                <div class="card small">
+                  <ul style="margin: 0">
+                    <li><strong>Swallowed exit codes:</strong> <code>pytest || true</code> or <code>npx playwright test || echo "warn"</code> exits <code>0</code> even on 500s.</li>
+                    <li><strong>Permanent undocumented skips:</strong> <code>test.skip()</code> or <code>@pytest.mark.skip</code> left on a BOLA or schema check with no ticket or removal date.</li>
+                    <li><strong>Optional branch status:</strong> renaming the job so branch protection stops requiring it.</li>
+                    <li><strong>Debug secret leaks:</strong> running <code>set -x</code> or <code>printenv</code> while <code>SANDBOX_SIGNING_SECRET</code> is exported.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <aside class="notes"><p>Switch TS/Python tabs to see the Local Twin startup pattern. Notice secrets stay inside env and are never printed.</p></aside>
+          </section>
+
+          <!-- 6. Mermaid flowchart TD: Flakiness Triage Decision Tree -->
+          <section>
+            <span class="kicker">Triage workflow</span>
+            <h2>Flakiness Triage Decision Tree</h2>
+            <div class="mermaid">
+flowchart LR
+  F["CI API job<br/>failed"] --> I["Inspect status,<br/>body &amp; logs"]
+  I --> D{"Deterministic<br/>regression?"}
+  D -->|Yes| B["Fix code/test &amp;<br/>block release"]
+  D -->|No| S{"State leak or<br/>timing flake?"}
+  S -->|State leak| X["Isolate X-Session-Id<br/>&amp; reset D1"]
+  S -->|Timing / 503| Q["Fix wait/retry;<br/>ticketed quarantine"]
+            </div>
+            <div class="callout tip"><p>Never click <strong>Re-run failed jobs</strong> blindly. Read the response status, body, and <code>X-Session-Id</code> first; if you must quarantine, link a tracked ticket and expiry date.</p></div>
+            <aside class="notes"><p>A 503 or timeout still leaves clues in HTTP logs. Quarantine means moving the flake to a non-blocking nightly suite with an owner and SLA—never silencing the main gate.</p></aside>
+          </section>
+
+          <!-- 7. Check: b3-redflag (.bad-code + quiz) -->
+          <section>
+            <span class="kicker">Check · spot the violations</span>
+            <h2>Spot the CI anti-patterns</h2>
+            <div class="cols">
+              <div class="bad-code">
+                <span class="label">Broken CI workflow step</span>
+                <pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
+- name: API security &amp; contract gate
+  continue-on-error: true
+  env:
+    SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
+  run: |
+    echo "Using secret=$SANDBOX_SIGNING_SECRET"
+    npm run verify
+                </script></code></pre>
+              </div>
+              <div class="check" data-check="b3-redflag" x-data="quiz(2)">
+                <span class="badge" x-text="badge"></span>
+                <p class="q">Which two critical-error violations appear in this workflow step?</p>
+                <div class="options">
+                  <button @click="pick(0)" :class="cls(0)">Running <code>npm run verify</code> and naming the step in YAML</button>
+                  <button @click="pick(1)" :class="cls(1)">Referencing <code>${{ secrets.SANDBOX_SIGNING_SECRET }}</code> via <code>env:</code></button>
+                  <button @click="pick(2)" :class="cls(2)">Masking failures with <code>continue-on-error: true</code> and echoing the secret to logs</button>
+                </div>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0"><code>npm run verify</code> is the right verifier command — look at the step's exit handling and <code>echo</code>.</p>
+                <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 1">Passing secrets via GitHub <code>env:</code> is normal; printing them with <code>echo</code> is the violation.</p>
+                <p class="feedback right" role="status" aria-live="polite" x-show="picked === 2"><strong>Right.</strong> Both violations auto-fail a gate review: never swallow failures and never print secret values to logs.</p>
+              </div>
+            </div>
+            <aside class="notes"><p>Even when GitHub tries to mask secret strings, derived values or misconfigured secrets can still leak in logs — never echo them.</p></aside>
+          </section>
+
+          <!-- 8. Check: b3-order (parsons) -->
+          <section>
+            <span class="kicker">Check · put in order</span>
+            <h2>Order a clean CI API gate job</h2>
+            <script type="application/json" id="b3-order-lines">
+              [
+                "Checkout & install dependencies",
+                "Apply local D1 migration & start Local Twin",
+                "Run API test suite (fail build on error)",
+                "Upload failure logs/reports & stop server"
+              ]
+            </script>
+            <div class="check" data-check="b3-order" x-data="parsons('b3-order-lines')">
+              <span class="badge" x-text="badge"></span>
+              <ol class="parsons" :class="{ checked }">
+                <template x-for="(it, i) in items" :key="it.id">
+                  <li :draggable="!passed" @dragstart="dragStart(i, $event)" @dragover.prevent="dragOver(i)" @dragend="dragEnd()"
+                      :class="checked ? (inPlace(i) ? 'in-place' : 'out-place') : ''">
+                    <span class="grip" aria-hidden="true">⠿</span>
+                    <span class="txt" x-text="it.t"></span>
+                    <button class="mv" data-d="-1" :disabled="passed || i === 0" @click="move(i, -1)" :aria-label="'Move up: ' + it.t">↑</button>
+                    <button class="mv" data-d="1" :disabled="passed || i === items.length - 1" @click="move(i, 1)" :aria-label="'Move down: ' + it.t">↓</button>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn" @click="check()" x-show="!passed">Check order</button>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="checked && !passed" x-text="correctCount + ' of ' + items.length + ' in the right place (green).'"></p>
+              <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Well done.</strong> Install → migrate &amp; boot twin → fail-closed test run → upload artifacts (<code>if: always()</code>) &amp; clean teardown.</p>
+            </div>
+            <aside class="notes"><p>Uploading reports with <code>if: always()</code> lets you debug a failure without weakening the test step's exit code.</p></aside>
+          </section>
+
+          <!-- 9. Check: b3-own-words (reflect(15)) -->
+          <section>
+            <span class="kicker">Your turn · in your own words</span>
+            <h2>Distinguish a bug from a transient flake</h2>
+            <div class="check" data-check="b3-own-words" x-data="reflect(15)">
+              <span class="badge" x-text="badge"></span>
+              <p class="q">A CI run fails on <code>GET /api/v1/tasks</code>. How do you tell a real product regression apart from a transient flake like <code>X-Bug-Mode: flaky-503</code> without blindly re-running CI?</p>
+              <textarea x-model="text" aria-label="Your triage approach for bug vs transient flake"></textarea>
+              <div class="reflect-row">
+                <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
+                <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>
+              </div>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="tried && !passed">Add a little more detail: aim for at least <span x-text="min"></span> words covering logs/status codes and reproducibility.</p>
+              <div class="model-answer" x-show="passed"><strong>One good answer:</strong> Inspect the exact HTTP status, response body, and headers in the failure artifact first: a <code>403</code>, <code>422</code>, or renamed field points to a deterministic bug or state leak, whereas a single <code>503</code> points to a transient upstream fault. Reproduce locally with an isolated <code>X-Session-Id</code>, fix root-cause timing/state issues, and never silence the gate.</div>
+            </div>
+            <aside class="notes"><p>Your response stays in this browser only. Look for concrete evidence (status code, headers, payload, session isolation) before labeling anything a flake.</p></aside>
+          </section>
+
+          <!-- 10. Hands-on: trigger flaky-503 twice -->
+          <section>
+            <span class="kicker">🧪 Hands-on · 5 minutes</span>
+            <h2>Trigger <code>X-Bug-Mode: flaky-503</code> twice</h2>
+            <div class="cols wide-right">
+              <ol class="small">
+                <li>Ensure the Local Twin is running on <code>127.0.0.1:8787</code> and reuse Alice's <code>TOKEN</code>.</li>
+                <li>Send <code>GET /api/v1/tasks</code> twice with <code>X-Bug-Mode: flaky-503</code>.</li>
+                <li>Verify call 1 returns <code>503 Service Unavailable</code> and call 2 returns <code>200 OK</code>.</li>
+              </ol>
+              <div>
+                <div class="os-tabs">
+                  <div data-os-panel="mac"><pre class="xs"><code class="language-bash" data-trim><script type="text/template">
+for i in 1 2; do
+  curl -i -s "http://127.0.0.1:8787/api/v1/tasks" \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "X-Session-Id: b3-flake" \
+    -H "X-Bug-Mode: flaky-503" | head -n 6
+done
+                  </script></code></pre></div>
+                  <div data-os-panel="win"><pre class="xs"><code class="language-powershell" data-trim><script type="text/template">
+1..2 | ForEach-Object {
+  curl.exe -i -s "http://127.0.0.1:8787/api/v1/tasks" `
+    -H "Authorization: Bearer $TOKEN" `
+    -H "X-Session-Id: b3-flake" `
+    -H "X-Bug-Mode: flaky-503" | Select-Object -First 6
+}
+                  </script></code></pre></div>
+                </div>
+                <div class="terminal">Attempt 1: HTTP/1.1 503 Service Unavailable · X-Active-Bug-Mode: flaky-503
+Attempt 2: HTTP/1.1 <span class="ok">200 OK</span> · {"items":[...],"pagination":{"page":1,...}}</div>
+              </div>
+            </div>
+            <aside class="notes"><p>TaskFlow alternates 503 (odd calls) and 200 (even calls) under flaky-503 so you can prove retry/triage behavior deterministically.</p></aside>
+          </section>
+
+          <!-- 11. Wrap-up + outside-the-deck handoff -->
+          <section>
+            <span class="kicker">Wrap-up &amp; R3 Lab Handoff</span>
+            <div class="cols">
+              <div>
+                <h2>Key points</h2>
+                <ul class="small">
+                  <li>Release gates fail closed — never use <code>continue-on-error: true</code>, <code>|| true</code>, or echoed secrets</li>
+                  <li>Run CI suites against Local Twin D1 (<code>--local</code>) with isolated <code>X-Session-Id</code></li>
+                  <li>Triage HTTP status, body, and logs before re-running or quarantining</li>
+                </ul>
+                <div class="callout tip">
+                  <p><strong>Outside-the-deck R3 lab (non-certifying):</strong> Complete the GitHub Actions fork lab in <a href="../labs/b3-cicd-gates.md">labs/b3-cicd-gates.md</a> and prove your workflow fails red on <code>X-Bug-Mode</code>.</p>
+                </div>
+                <p class="small">Next up: <strong>B4 · Tooling Landscape &amp; Selection</strong>.</p>
+              </div>
+              <div class="card complete-panel" x-data="completion()" @pwt-check.window="refresh()">
+                <template x-if="!done">
+                  <div>
+                    <p class="small" style="margin-top: 0">Pre-work checks passed</p>
+                    <p class="big" x-text="checks + ' / ' + total"></p>
+                    <button class="btn" @click="finish()">Mark B3 complete</button>
+                  </div>
+                </template>
+                <template x-if="done">
+                  <div>
+                    <p class="big" aria-hidden="true">✓</p>
+                    <h3>B3 pre-work complete</h3>
+                    <div class="stats">
+                      <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
+                      <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
+                    </div>
+                    <a class="btn" href="../index.html">Back to course map</a>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <aside class="notes"><p>Browser progress is self-study pre-work only; attach your GitHub Actions fork run in the outside-the-deck lab and Capstone B5.</p></aside>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="../assets/vendor/reveal/reveal.js"></script>
+    <script src="../assets/vendor/reveal/plugin/highlight/highlight.js"></script>
+    <script src="../assets/vendor/reveal/plugin/notes/notes.js"></script>
+    <script src="../assets/vendor/reveal/plugin/zoom/zoom.js"></script>
+    <script src="../assets/vendor/mermaid/mermaid.min.js"></script>
+    <script>
+      PWT.startDeck();
+    </script>
+  </body>
+</html>
