@@ -22,6 +22,14 @@ In another terminal, run the 12-check verification suite:
 npm run verify
 ```
 
+## Zero-Install Option: GitHub Codespaces
+
+When this directory is published as a public GitHub template repository:
+
+1. Click **Use this template** (or open the repo) → **Code → Codespaces → Create codespace on main**.
+2. Wait ~1 minute while `.devcontainer/devcontainer.json` installs Node 22 + Python 3.12, copies `.dev.vars`, installs packages, generates Wrangler types, and applies the local D1 migration automatically.
+3. Run `npm run dev` in Terminal 1 (Codespaces forwards port `8787` automatically so `/docs` opens in your browser), then run `curl`, `npm run verify`, Playwright, or `pytest` in Terminal 2.
+
 ## Synthetic Demo Accounts
 
 | Email | Password | Tenant | Role |
