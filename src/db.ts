@@ -445,3 +445,34 @@ export async function nextFlakeCount(db: D1Database, sessionId: string): Promise
 
   return row?.count ?? 1;
 }
+
+/**
+ * Increments the UTC-day request counter for the soft daily quota guard.
+ */
+export async function incrementDailyUsage(db: D1Database, utcDay: string): Promise<number> {
+  await db
+    .prepare(
+      `INSERT INTO daily_usage (utc_day, request_count) VALUES (?, 1)
+       ON CONFLICT(utc_day) DO UPDATE SET request_count = request_count + 1`,
+    )
+    .bind(utcDay)
+    .run();
+
+  const row = await db
+    .prepare("SELECT request_count FROM daily_usage WHERE utc_day = ?")
+    .bind(utcDay)
+    .first<{ request_count: number }>();
+
+  return row?.request_count ?? 1;
+}
+
+/**
+ * Deletes stale daily_usage rows from prior UTC days.
+ */
+export async function purgeOldDailyUsage(db: D1Database, currentUtcDay: string): Promise<number> {
+  const res = await db
+    .prepare("DELETE FROM daily_usage WHERE utc_day < ?")
+    .bind(currentUtcDay)
+    .run();
+  return res.meta?.changes ?? 0;
+}

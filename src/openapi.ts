@@ -17,10 +17,10 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, unknown> {
     in: "header",
     required: false,
     description:
-      "Opt-in fault injection for 'Prove it can fail' labs: bola-bypass | schema-drift | flaky-503 | slow-response.",
+      "Opt-in fault injection for 'Prove it can fail' labs: bola-bypass | schema-drift | flaky-503 | slow-response | daily-limit-429.",
     schema: {
       type: "string",
-      enum: ["bola-bypass", "schema-drift", "flaky-503", "slow-response"],
+      enum: ["bola-bypass", "schema-drift", "flaky-503", "slow-response", "daily-limit-429"],
     },
   };
 
