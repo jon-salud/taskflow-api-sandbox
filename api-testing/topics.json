@@ -1,0 +1,68 @@
+{
+  "topics": [
+    {
+      "name": "1. HTTP, REST & API Fundamentals",
+      "S": 1, "L": 2, "D": 2,
+      "audience": "mixed",
+      "frequency": "habitual",
+      "targets": ["declarative"],
+      "assumed": ["S", "L", "D"]
+    },
+    {
+      "name": "2. API Test Design, Contracts & Edge-Case Strategy",
+      "S": 2, "L": 3, "D": 2,
+      "audience": "mixed",
+      "frequency": "habitual",
+      "targets": ["declarative", "judgment"],
+      "assumed": ["S", "L", "D"]
+    },
+    {
+      "name": "3. Manual & Exploratory API Testing (Postman / Bruno / curl)",
+      "S": 2, "L": 2, "D": 2,
+      "audience": "mixed",
+      "frequency": "habitual",
+      "targets": ["procedural"],
+      "assumed": ["S", "L", "D"]
+    },
+    {
+      "name": "4. API Security, Auth/Authz & Safe Secrets/Data Handling",
+      "S": 3, "L": 3, "D": 2,
+      "audience": "mixed",
+      "frequency": "habitual",
+      "targets": ["procedural", "judgment"],
+      "assumed": ["S", "L", "D"]
+    },
+    {
+      "name": "5. Automated Functional API Testing (Playwright API / pytest)",
+      "S": 2, "L": 3, "D": 2,
+      "audience": "mixed",
+      "frequency": "habitual",
+      "targets": ["procedural", "judgment"],
+      "assumed": ["S", "L", "D"]
+    },
+    {
+      "name": "6. Mocking, Test Data Isolation & Contract Verification",
+      "S": 2, "L": 3, "D": 2,
+      "audience": "mixed",
+      "frequency": "periodic",
+      "targets": ["procedural", "judgment"],
+      "assumed": ["S", "L", "D", "frequency"]
+    },
+    {
+      "name": "7. CI/CD Integration, Release Gates & Flakiness Triage",
+      "S": 3, "L": 2, "D": 3,
+      "audience": "mixed",
+      "frequency": "periodic",
+      "targets": ["procedural", "judgment"],
+      "assumed": ["S", "L", "D", "frequency"]
+    },
+    {
+      "name": "8. API Testing Tooling Landscape & Selection",
+      "S": 2, "L": 2, "D": 1,
+      "audience": "mixed",
+      "frequency": "periodic",
+      "targets": ["declarative", "judgment"],
+      "assumed": ["S", "L", "D", "frequency"]
+    }
+  ]
+}

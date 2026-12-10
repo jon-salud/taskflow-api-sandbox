@@ -1,0 +1,23 @@
+{
+  "name": "api-testing-sandbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TaskFlow REST API Testing Sandbox for Hono + OpenAPI 3.1 + Cloudflare Workers & D1",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "verify": "node scripts/verify-sandbox.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.12.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260401.0",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.78.0"
+  }
+}
