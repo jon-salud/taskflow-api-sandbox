@@ -3,11 +3,11 @@
 **Module:** A0 · Sandbox Setup & Sanity Test
 **Time:** about 20 minutes
 **Environment:** Local Twin (`http://127.0.0.1:8787`, no real accounts or secrets) or your deployed Cloudflare Workers URL
-**Source:** [../../sandbox/README.md](../../sandbox/README.md) and [../../sandbox/scripts/verify-sandbox.mjs](../../sandbox/scripts/verify-sandbox.mjs)
+**Source:** [jon-salud/taskflow-api-sandbox](https://github.com/jon-salud/taskflow-api-sandbox) (mirror of `../../sandbox/`)
 
 ## Goal
 
-Start the TaskFlow API Testing Sandbox (or point at your hosted Cloudflare Workers URL) and verify its core endpoints, session isolation, fault-injection headers, and automated 12-check suite before starting Module A1.
+Start the TaskFlow API Testing Sandbox (locally, in GitHub Codespaces, or via a hosted Cloudflare Workers URL) and verify its core endpoints, session isolation, fault-injection headers, daily-quota guard, and automated 13-check suite before starting Module A1.
 
 ## Before you start
 
@@ -17,17 +17,19 @@ Start the TaskFlow API Testing Sandbox (or point at your hosted Cloudflare Worke
 
 ## Steps
 
-1. **Configure and start the Local Twin.** From `api-testing/sandbox/`:
+1. **Configure and start the Local Twin.** Clone [jon-salud/taskflow-api-sandbox](https://github.com/jon-salud/taskflow-api-sandbox) (or click **Code → Codespaces → Create codespace on main**, which auto-runs setup):
 
    ```sh
+   git clone https://github.com/jon-salud/taskflow-api-sandbox.git
+   cd taskflow-api-sandbox
    cp .dev.vars.example .dev.vars
    npm install
    npm run types
-   npm run db:migrate:local
+   npx wrangler d1 migrations apply DB --local -y
    npm run dev
    ```
 
-   Leave this terminal running. *(If using a hosted Cloudflare Workers URL, skip this step and set `BASE_URL` to your `https://<worker>.workers.dev` URL.)*
+   Leave this terminal running. *(If using a hosted Cloudflare Workers URL, skip this step and set `BASE_URL` to that URL; if it returns `429 DAILY_SANDBOX_LIMIT_REACHED`, switch back to your Local Twin or Codespace.)*
 
 2. **Verify health and interactive docs.**
    - Open `http://127.0.0.1:8787/docs` in a browser to see the Scalar OpenAPI 3.1 reference.
@@ -46,13 +48,13 @@ Start the TaskFlow API Testing Sandbox (or point at your hosted Cloudflare Worke
    - `POST /api/v1/auth/login` with `{"email":"alice@acme.test","password":"demo-alice-pass"}` to get your Bearer `accessToken`.
    - Call `POST /api/v1/tasks` with headers `Authorization: Bearer <token>`, `X-Session-Id: my-sanity-check`, and `Idempotency-Key: sanity-1`. Repeat the exact same request once more and verify both return the **same task ID**.
 
-5. **Run the automated 12-check verification suite.** In a second terminal inside `api-testing/sandbox/`:
+5. **Run the automated 13-check verification suite.** In a second terminal inside `taskflow-api-sandbox/`:
 
    ```sh
    npm run verify
    ```
 
-   Confirm `All 12 sandbox checks passed against http://127.0.0.1:8787`.
+   Confirm `All 13 sandbox checks passed against http://127.0.0.1:8787`.
 
 ## Prove it can fail
 
@@ -61,6 +63,7 @@ Send a cross-tenant request as Alice (`acme`) to Globex's fixture task `tsk_glob
 1. Call `GET /api/v1/tasks/tsk_globex_1` with Alice's token and `X-Session-Id: my-sanity-check`. Confirm **`403 FORBIDDEN`**.
 2. Repeat the exact call adding `-H "X-Bug-Mode: bola-bypass"`. Confirm **`200 OK`**, `X-Active-Bug-Mode: bola-bypass`, and Globex's task data leaking in the response!
 3. Trigger a simulated upstream outage by calling `GET /api/v1/tasks` twice with `-H "X-Bug-Mode: flaky-503"`: the first call returns **`503`**, the second returns **`200`**.
+4. Test the polite daily-quota guard by calling `GET /api/v1/tasks` with `-H "X-Bug-Mode: daily-limit-429"`: expect **`429`** with `Retry-After` and a link to `https://github.com/jon-salud/taskflow-api-sandbox`.
 
 Now you have proved that your future BOLA and retry tests can actually catch real bugs when they happen.
 
@@ -70,7 +73,7 @@ Now you have proved that your future BOLA and retry tests can actually catch rea
 - [ ] Unauthenticated `GET /api/v1/tasks` returns `401 UNAUTHORIZED`
 - [ ] Repeating `POST /api/v1/tasks` with the same `Idempotency-Key` returns the same task ID
 - [ ] `GET /api/v1/tasks/tsk_globex_1` returns `403` normally and `200` with `X-Bug-Mode: bola-bypass`
-- [ ] `npm run verify` reports `All 12 sandbox checks passed`
+- [ ] `npm run verify` passes all 13 checks (`All 13 sandbox checks passed`)
 
 ## Clean up
 
@@ -92,7 +95,7 @@ In Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest`, which rej
 <details>
 <summary>Hint 2: Migration or signing-secret error on startup</summary>
 
-Make sure `.dev.vars` exists (copied from `.dev.vars.example`) and that you ran `npm run db:migrate:local` inside `api-testing/sandbox/` before `npm run dev`.
+Make sure `.dev.vars` exists (copied from `.dev.vars.example`) and that you ran `npx wrangler d1 migrations apply DB --local -y` inside `taskflow-api-sandbox/` before `npm run dev`.
 
 </details>
 

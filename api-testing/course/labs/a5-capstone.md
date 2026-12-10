@@ -3,7 +3,7 @@
 **Module:** A5 · Foundations Capstone
 **Time:** about 60 minutes
 **Environment:** Local Twin (`http://127.0.0.1:8787`, no real accounts or secrets) or your deployed Cloudflare Workers URL
-**Source:** [../../sandbox/src/index.ts](../../sandbox/src/index.ts) and [../../sandbox/scripts/verify-sandbox.mjs](../../sandbox/scripts/verify-sandbox.mjs)
+**Source:** [jon-salud/taskflow-api-sandbox](https://github.com/jon-salud/taskflow-api-sandbox) (`src/index.ts` and `scripts/verify-sandbox.mjs`)
 
 ## Goal
 
@@ -12,7 +12,7 @@ Deliver one isolated, repeatable API testing artifact against TaskFlow — provi
 ## Before you start
 
 - You've completed Modules **A0–A4** (or verified equivalent HTTP, contract, manual, and automation skills).
-- TaskFlow Local Twin is running (`npm run dev` inside `api-testing/sandbox/`) on `http://127.0.0.1:8787`.
+- TaskFlow Local Twin is running (`npm run dev` inside your clone/Codespace of `https://github.com/jon-salud/taskflow-api-sandbox`) on `http://127.0.0.1:8787`.
 - Create a throwaway branch in your own practice/fork repo (do not commit secrets or tokens):
 
   ```sh

@@ -306,7 +306,7 @@ assert bad_move.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
             <h2>Run an isolated suite against Local Twin</h2>
             <div class="cols wide-right">
               <ol class="small">
-                <li>Confirm TaskFlow Local Twin is running on <code>http://127.0.0.1:8787</code> (<code>npm run dev</code> in <code>api-testing/sandbox/</code>).</li>
+                <li>Confirm TaskFlow Local Twin is running on <code>http://127.0.0.1:8787</code> (<code>npm run dev</code> in <code>taskflow-api-sandbox/</code>).</li>
                 <li>Create a test file outside <code>sandbox/</code> using the Slide 5–6 CRUD + <code>400</code>/<code>422</code> assertions.</li>
                 <li>Run that single file and verify green output — then re-send with <code>X-Bug-Mode: schema-drift</code> to prove it fails when fields drift.</li>
               </ol>

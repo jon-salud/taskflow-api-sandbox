@@ -10,7 +10,9 @@ import {
   getTenantStats,
   listTasks,
   nextFlakeCount,
+  incrementDailyUsage,
   purgeExpiredSessions,
+  purgeOldDailyUsage,
   resetSession,
   saveIdempotencyRecord,
   updateTask,
@@ -19,7 +21,12 @@ import {
 } from "./db";
 import { buildOpenApiSpec } from "./openapi";
 
-type BugMode = "bola-bypass" | "schema-drift" | "flaky-503" | "slow-response";
+type BugMode =
+  | "bola-bypass"
+  | "schema-drift"
+  | "flaky-503"
+  | "slow-response"
+  | "daily-limit-429";
 
 interface AppVariables {
   user?: AuthUser;
@@ -33,6 +40,7 @@ const VALID_BUG_MODES = new Set<BugMode>([
   "schema-drift",
   "flaky-503",
   "slow-response",
+  "daily-limit-429",
 ]);
 const VALID_STATUSES = new Set<TaskStatus>(["todo", "in_progress", "done"]);
 const VALID_PRIORITIES = new Set<TaskPriority>(["low", "medium", "high"]);
@@ -43,7 +51,7 @@ const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 function errorJson(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
-  status: 400 | 401 | 403 | 404 | 413 | 422 | 500 | 503,
+  status: 400 | 401 | 403 | 404 | 413 | 422 | 429 | 500 | 503,
   code: string,
   message: string,
   details?: Record<string, unknown>,
@@ -73,6 +81,42 @@ function getMaxBodyBytes(env: Env): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 16384;
 }
 
+function getDailyRequestLimit(env: Env): number {
+  const parsed = Number.parseInt(env.DAILY_REQUEST_LIMIT, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 85000;
+}
+
+function dailyLimitResponse(
+  c: Context<{ Bindings: Env; Variables: AppVariables }>,
+  limit: number,
+): Response {
+  const now = new Date();
+  const nextUtcMidnight = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0),
+  );
+  const retryAfterSeconds = Math.max(
+    1,
+    Math.ceil((nextUtcMidnight.getTime() - now.getTime()) / 1000),
+  );
+  const resetsAt = nextUtcMidnight.toISOString();
+
+  c.header("Retry-After", String(retryAfterSeconds));
+  c.header("X-Daily-Quota-Limit", String(limit));
+  c.header("X-Daily-Quota-Reset", resetsAt);
+
+  return errorJson(
+    c,
+    429,
+    "DAILY_SANDBOX_LIMIT_REACHED",
+    "Today's free public sandbox quota has been reached. It resets at 00:00 UTC — or run the Local Twin / GitHub Codespace with zero limits.",
+    {
+      limit,
+      resetsAt,
+      localTwinRepo: c.env.LOCAL_TWIN_REPO_URL,
+    },
+  );
+}
+
 // 1. CORS headers for browser tools, Scalar docs, and course embeds
 app.use(
   "*",
@@ -86,7 +130,15 @@ app.use(
       "X-Bug-Mode",
       "Idempotency-Key",
     ],
-    exposeHeaders: ["X-Session-Id", "X-Active-Bug-Mode", "X-Sandbox-Hint", "Location"],
+    exposeHeaders: [
+      "X-Session-Id",
+      "X-Active-Bug-Mode",
+      "X-Sandbox-Hint",
+      "Location",
+      "Retry-After",
+      "X-Daily-Quota-Limit",
+      "X-Daily-Quota-Reset",
+    ],
   }),
 );
 
@@ -99,7 +151,7 @@ app.use("*", async (c, next) => {
       c,
       400,
       "INVALID_BUG_MODE",
-      "X-Bug-Mode must be one of: bola-bypass, schema-drift, flaky-503, slow-response.",
+      "X-Bug-Mode must be one of: bola-bypass, schema-drift, flaky-503, slow-response, daily-limit-429.",
     );
   }
   const bugMode = rawBugMode as BugMode | null;
@@ -122,6 +174,22 @@ app.use("*", async (c, next) => {
       bugMode,
     }),
   );
+});
+
+// 2b. Soft daily-limit guard on /api/* (keeps /, /health, /docs, /openapi.json always reachable)
+app.use("/api/*", async (c, next) => {
+  const limit = getDailyRequestLimit(c.env);
+  if (c.get("bugMode") === "daily-limit-429") {
+    return dailyLimitResponse(c, limit);
+  }
+  if (limit > 0) {
+    const utcDay = new Date().toISOString().slice(0, 10);
+    const count = await incrementDailyUsage(c.env.DB, utcDay);
+    if (count > limit) {
+      return dailyLimitResponse(c, limit);
+    }
+  }
+  return next();
 });
 
 // 3. Bounded streaming JSON body guard (16 KB default) on write methods
@@ -273,7 +341,7 @@ app.get("/", (c) => {
     docs: "/docs",
     openapi: "/openapi.json",
     health: "/health",
-    tip: "Pass X-Session-Id to isolate your state, and X-Bug-Mode (bola-bypass | schema-drift | flaky-503 | slow-response) for fault-injection labs.",
+    tip: "Pass X-Session-Id to isolate your state, and X-Bug-Mode (bola-bypass | schema-drift | flaky-503 | slow-response | daily-limit-429) for fault-injection labs.",
     demoAccounts: [
       { email: "alice@acme.test", role: "member", tenantId: "acme" },
       { email: "admin@acme.test", role: "admin", tenantId: "acme" },
@@ -683,7 +751,13 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const purged = await purgeExpiredSessions(env.DB);
-    console.log(JSON.stringify({ message: "purged expired sandbox sessions", purged }));
+    const currentUtcDay = new Date().toISOString().slice(0, 10);
+    const [purgedSessions, purgedDailyRows] = await Promise.all([
+      purgeExpiredSessions(env.DB),
+      purgeOldDailyUsage(env.DB, currentUtcDay),
+    ]);
+    console.log(
+      JSON.stringify({ message: "purged expired sandbox state", purgedSessions, purgedDailyRows }),
+    );
   },
 } satisfies ExportedHandler<Env>;

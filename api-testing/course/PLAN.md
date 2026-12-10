@@ -11,7 +11,7 @@ Inherited from [../PLAN.md](../PLAN.md) (`training-architect` Build Handoff).
 | **Comparison Pattern** | `Raw HTTP beside worked example` (`Concept \| Worked example` in R1/R2; `Rule \| Grey-area case` in B1/B3) |
 | **Tab Groups** | `os` (`mac` `curl` \| `win` `curl.exe`) + `lang` (`ts` Playwright API \| `py` `pytest`+`httpx`) |
 | **Decoder** | `HTTP notes` (`.ts-decoder` boxes explaining HTTP verbs, status codes, headers, and JSON envelopes) |
-| **Hands-on Target** | **TaskFlow Hybrid Sandbox** (`../sandbox/`, Hono + OpenAPI 3.1 + Cloudflare Workers & D1): hosted Cloudflare Workers URL for zero-install manual/security steps, identical `localhost:8787` Local Twin for automated suites & CI, partitioned via `X-Session-Id` with opt-in `X-Bug-Mode` fault injection |
+| **Hands-on Target** | **TaskFlow Hybrid Sandbox** ([jon-salud/taskflow-api-sandbox](https://github.com/jon-salud/taskflow-api-sandbox), mirrored from `../sandbox/`, Hono + OpenAPI 3.1 + Cloudflare Workers & D1): hosted Cloudflare Workers URL (`85k`/day soft `429` guard) for zero-install manual/security steps, identical `localhost:8787` Local Twin or 1-click GitHub Codespaces for automated suites & CI, partitioned via `X-Session-Id` with opt-in `X-Bug-Mode` fault injection |
 | **Outside-the-Deck Requirements (R3 Boundary)** | B1 (Security/Authz) & B3 (CI Gates) are **pre-work, job aids, and formative practice only** inside the HTML deck. Automated self-grading sandbox/CI harnesses run outside the browser and carry a **non-certifying self-study** boundary (`localStorage` is never an audit record; corporate adopters add human assessors + external LMS records). |
 | **Owner & Review Trigger** | *TBD Course Maintainer + Backup + 1–2 SME Reviewers*; review quarterly (R3) / semi-annually (R2) / annually (R1) + weekly CI smoke tests on both TS & Python labs |
 | **Evaluation Metrics** | **Leading:** opt-in pre/post diagnostic gain & automated sandbox lab pass rate. **Lagging:** public capstone PR completions & opt-in 30-day adoption survey |
@@ -21,7 +21,7 @@ Inherited from [../PLAN.md](../PLAN.md) (`training-architect` Build Handoff).
 ### Track A · Foundations
 | Id | Title | Tier | Objectives ("Learner can …") | Sandbox / Exercise |
 |---|---|---|---|---|
-| `a0` | Sandbox Setup & Sanity Test | R1 | Start TaskFlow Local Twin (or point to Hosted URL); verify `/health`, `/docs`, `401`, login, `X-Session-Id` create (`201`), `X-Bug-Mode: bola-bypass` (`403`→`200`), and reset | `labs/a0-sandbox-sanity.md` + `npm run verify` (12/12) |
+| `a0` | Sandbox Setup & Sanity Test | R1 | Start TaskFlow Local Twin / Codespace from `jon-salud/taskflow-api-sandbox`; verify `/health`, `/docs`, `401`, login, `X-Session-Id` create (`201`), `X-Bug-Mode: bola-bypass` (`403`→`200`), `daily-limit-429`, and reset | `labs/a0-sandbox-sanity.md` + `npm run verify` (13/13) |
 | `a1` | HTTP, REST & API Fundamentals | R1 | Classify HTTP methods & idempotency, interpret `2xx`/`4xx`/`5xx` codes, inspect `POST /api/v1/tasks` raw HTTP vs Playwright/`pytest` | Query & inspect headers on `/api/v1/tasks` |
 | `a2` | API Test Design & Contracts | R2 | Derive happy, boundary, negative (`400`/`422`), and OpenAPI schema assertions from `/openapi.json` | Design & check TaskFlow state transition matrix |
 | `a3` | Manual & Exploratory Testing | R2 | Chain login tokens, variables, and assertions in `curl`, Bruno, and Postman; attach minimal repros | Explore TaskFlow `Idempotency-Key` & pagination edge cases |

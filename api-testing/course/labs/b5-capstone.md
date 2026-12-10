@@ -15,13 +15,13 @@ Build and ship one scoped Practitioner PR on your own fork that runs automated A
 
 - You've finished Modules B1–B4 (or have equivalent experience with API authz, OpenAPI contracts, HTTP mocking, and GitHub Actions).
 - Node.js 20+ and `npm` installed (plus Python 3.11+ with `pytest` and `httpx` if you choose the Python track).
-- Confirm the TaskFlow Local Twin runs locally from `api-testing/sandbox/`:
+- Confirm the TaskFlow Local Twin runs from your template/fork of `https://github.com/jon-salud/taskflow-api-sandbox` (or in GitHub Codespaces):
 
   ```sh
   cp .dev.vars.example .dev.vars
   npm install
   npm run types
-  npm run db:migrate:local
+  npx wrangler d1 migrations apply DB --local -y
   npm run dev
   ```
 
@@ -56,7 +56,7 @@ Build and ship one scoped Practitioner PR on your own fork that runs automated A
 
 3. **Add a non-bypassable GitHub Actions workflow.**
    Create `.github/workflows/b5-capstone.yml` on your fork that:
-   - Installs `api-testing/sandbox` dependencies (`npm ci`), creates `.dev.vars` from `.dev.vars.example` at runtime (never commit `.dev.vars`), runs `npm run types`, and applies `npm run db:migrate:local`.
+   - Installs sandbox dependencies (`npm ci`), creates `.dev.vars` from `.dev.vars.example` at runtime (never commit `.dev.vars`), runs `npm run types`, and applies `npx wrangler d1 migrations apply DB --local -y`.
    - Starts `npx wrangler dev --port 8787` in the background and waits for `http://127.0.0.1:8787/health` to return `200`.
    - Runs your test suite against `http://127.0.0.1:8787` with no `continue-on-error: true` so any failure blocks the PR.
 
@@ -146,16 +146,15 @@ jobs:
 
       - name: Guard against committed secrets or .dev.vars
         run: |
-          test ! -f api-testing/sandbox/.dev.vars
+          test ! -f .dev.vars
           ! git grep -nE "SANDBOX_SIGNING_SECRET=.{8,}" -- ':!*.example'
 
       - name: Start TaskFlow Local Twin
-        working-directory: api-testing/sandbox
         run: |
           cp .dev.vars.example .dev.vars
           npm ci
           npm run types
-          npm run db:migrate:local
+          npx wrangler d1 migrations apply DB --local -y
           npx wrangler dev --port 8787 > /tmp/wrangler.log 2>&1 &
           timeout 30 bash -c 'until curl -sf http://127.0.0.1:8787/health > /dev/null; do sleep 1; done'
 

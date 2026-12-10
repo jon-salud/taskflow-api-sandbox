@@ -6,17 +6,18 @@ Runs identically on `localhost:8787` (Local Twin) and on Cloudflare Workers Free
 ## Quick Start (Local Twin)
 
 ```bash
-cd api-testing/sandbox
+git clone https://github.com/jon-salud/taskflow-api-sandbox.git
+cd taskflow-api-sandbox
 cp .dev.vars.example .dev.vars
 npm install
 npm run types
-npm run db:migrate:local
+npx wrangler d1 migrations apply DB --local -y
 npm run dev
 ```
 
 Open interactive docs at `http://127.0.0.1:8787/docs` or inspect the raw OpenAPI spec at `http://127.0.0.1:8787/openapi.json`.
 
-In another terminal, run the 12-check verification suite:
+In another terminal, run the 13-check verification suite:
 
 ```bash
 npm run verify
@@ -47,6 +48,7 @@ When this directory is published as a public GitHub template repository:
   - `schema-drift`: renames `priority` to `urgency` and casts `pagination.total` to string on `GET /api/v1/tasks`
   - `flaky-503`: returns `503` on odd attempts and `200` on even attempts for `/api/v1/tasks*`
   - `slow-response`: adds a `1200ms` latency spike
+  - `daily-limit-429`: simulates the polite `429 Too Many Requests` daily free-tier cap (`DAILY_REQUEST_LIMIT=85000`) with `Retry-After` until `00:00 UTC` and link to `https://github.com/jon-salud/taskflow-api-sandbox`
 
 ## Deploy to Cloudflare Workers Free Tier (`$0/month`)
 

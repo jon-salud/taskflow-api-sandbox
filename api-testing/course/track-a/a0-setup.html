@@ -31,9 +31,9 @@
             <div class="objectives">
               <strong>By the end you can:</strong>
               <ul>
-                <li>Start the TaskFlow Local Twin on <code>127.0.0.1:8787</code> (or point at a hosted Cloudflare URL)</li>
+                <li>Start the TaskFlow Local Twin from <a href="https://github.com/jon-salud/taskflow-api-sandbox">taskflow-api-sandbox</a> (local clone or 1-click Codespaces)</li>
                 <li>Sanity-test <code>/health</code>, <code>401</code> rejection, Bearer login, and <code>X-Session-Id</code> isolation</li>
-                <li>Prove fault detection works with <code>X-Bug-Mode: bola-bypass</code> and run the 12-check verifier</li>
+                <li>Prove fault detection works with <code>X-Bug-Mode: bola-bypass</code> and run the 13-check verifier</li>
               </ul>
               <p class="muted small">About 20 minutes · 3 checks · already sanity-tested? Jump to Slide 9 and tick the checklist.</p>
             </div>
@@ -46,12 +46,12 @@
             <h2>What you need, and how you'll prove it works</h2>
             <table class="ref">
               <tr><th>Piece</th><th>Why you need it</th><th>Proof it works</th></tr>
-              <tr><td>TaskFlow Sandbox</td><td>Local Twin (<code>127.0.0.1:8787</code>) or hosted Cloudflare Workers URL</td><td><code>GET /health</code> returns <code>200 ok</code> &amp; <code>/docs</code> loads</td></tr>
+              <tr><td>TaskFlow Sandbox</td><td>Local Twin (<code>127.0.0.1:8787</code>), Codespaces, or hosted Cloudflare URL (<code>85k</code> req/day soft cap)</td><td><code>GET /health</code> returns <code>200 ok</code> &amp; <code>/docs</code> loads</td></tr>
               <tr><td><code>curl</code> / <code>curl.exe</code></td><td>Fast raw HTTP sanity checks from your terminal</td><td><code>curl -i .../api/v1/tasks</code> returns <code>401</code></td></tr>
-              <tr><td>Node.js 20+</td><td>Runs Wrangler Local Twin and the 12-check verifier</td><td><code>npm run verify</code> prints <code>12/12</code> passed</td></tr>
+              <tr><td>Node.js 20+</td><td>Runs Wrangler Local Twin and the 13-check verifier</td><td><code>npm run verify</code> prints <code>13/13</code> passed</td></tr>
               <tr><td>Bruno / Postman <em>(optional)</em></td><td>Visual exploratory client for Module A3</td><td>Imports <code>/openapi.json</code> cleanly</td></tr>
             </table>
-            <div class="callout tip"><p>Using a hosted Cloudflare Workers URL? Skip the Local Twin startup on Slide 3 and swap <code>http://127.0.0.1:8787</code> for your Workers URL in Slides 4–6.</p></div>
+            <div class="callout tip"><p>No local Node setup? Open <a href="https://github.com/jon-salud/taskflow-api-sandbox">jon-salud/taskflow-api-sandbox</a> → <strong>Code → Codespaces</strong> for an instant browser environment. Any hosted URL returning <code>429</code> has hit the daily free cap and links back to this repo.</p></div>
             <aside class="notes"><p>Beginners: you only need Node + curl for A0 and A1. You'll add Playwright TS or pytest later in A4.</p></aside>
           </section>
 
@@ -62,24 +62,24 @@
               <h2>Start the TaskFlow sandbox</h2>
               <div class="cols wide-right">
                 <ol class="small">
-                  <li>Open a terminal inside <code>api-testing/sandbox/</code>.</li>
-                  <li>Copy <code>.dev.vars.example</code> to <code>.dev.vars</code> (local JWT signing key).</li>
-                  <li>Install, generate types, apply the local D1 migration, and start Wrangler.</li>
+                  <li>Clone <a href="https://github.com/jon-salud/taskflow-api-sandbox">jon-salud/taskflow-api-sandbox</a> (or open in <strong>GitHub Codespaces</strong>, which auto-runs setup).</li>
+                  <li>Copy <code>.dev.vars.example</code> to <code>.dev.vars</code>.</li>
+                  <li>Install, generate types, migrate local D1, and start Wrangler.</li>
                 </ol>
                 <div>
                   <div class="os-tabs">
                     <div data-os-panel="mac"><pre class="tight"><code class="language-bash" data-trim><script type="text/template">
-cd api-testing/sandbox
-cp .dev.vars.example .dev.vars
+git clone https://github.com/jon-salud/taskflow-api-sandbox.git
+cd taskflow-api-sandbox && cp .dev.vars.example .dev.vars
 npm install && npm run types
-npm run db:migrate:local
+npx wrangler d1 migrations apply DB --local -y
 npm run dev
                     </script></code></pre></div>
                     <div data-os-panel="win"><pre class="tight"><code class="language-powershell" data-trim><script type="text/template">
-cd api-testing\sandbox
-Copy-Item .dev.vars.example .dev.vars
+git clone https://github.com/jon-salud/taskflow-api-sandbox.git
+cd taskflow-api-sandbox; Copy-Item .dev.vars.example .dev.vars
 npm install; npm run types
-npm run db:migrate:local
+npx wrangler d1 migrations apply DB --local -y
 npm run dev
                     </script></code></pre></div>
                   </div>
@@ -96,7 +96,7 @@ npm run dev
               <table class="ref">
                 <tr><th>You see</th><th>Why</th><th>Fix</th></tr>
                 <tr><td><code>SANDBOX_SIGNING_SECRET is not configured</code></td><td><code>.dev.vars</code> was not created</td><td>Copy <code>.dev.vars.example</code> to <code>.dev.vars</code> and restart</td></tr>
-                <tr><td><code>no such table: tasks</code></td><td>Local D1 migration not applied</td><td>Run <code>npm run db:migrate:local</code> and press <code>y</code></td></tr>
+                <tr><td><code>no such table: tasks</code></td><td>Local D1 migration not applied</td><td>Run <code>npx wrangler d1 migrations apply DB --local -y</code></td></tr>
                 <tr><td><code>Address already in use :8787</code></td><td>Another local server holds port 8787</td><td>Stop the other process or pass <code>--port 8788</code></td></tr>
                 <tr><td><code>curl</code> flags fail on Windows</td><td>PowerShell aliases <code>curl</code> to <code>Invoke-WebRequest</code></td><td>Always run <code>curl.exe</code> in Windows PowerShell</td></tr>
               </table>
@@ -203,7 +203,7 @@ curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
 
           <!-- 6. Sanity Test 3: Prove it can fail + Reset + Automated Verify -->
           <section>
-            <span class="kicker">Step 4 · Prove it can fail &amp; verify all 12</span>
+            <span class="kicker">Step 4 · Prove it can fail &amp; verify all 13</span>
             <h2>Test fault injection, reset, and <code>npm run verify</code></h2>
             <div class="cols wide-right">
               <div class="small">
@@ -211,7 +211,7 @@ curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
                 <ol>
                   <li>Normal call → expect <code>403 FORBIDDEN</code>.</li>
                   <li>Add <code>X-Bug-Mode: bola-bypass</code> → expect <code>200 OK</code> (simulated BOLA leak!).</li>
-                  <li>Reset your session, then run <code>npm run verify</code> for all 12 checks.</li>
+                  <li>Reset your session, then run <code>npm run verify</code> for all 13 checks.</li>
                 </ol>
               </div>
               <div>
@@ -232,7 +232,7 @@ curl.exe -s -X POST http://127.0.0.1:8787/api/v1/sandbox/reset -H "X-Session-Id:
 npm run verify
                   </script></code></pre></div>
                 </div>
-                <div class="terminal"><span class="ok">PASS [12/12]</span> All 12 sandbox checks passed against http://127.0.0.1:8787</div>
+                <div class="terminal"><span class="ok">PASS [13/13]</span> All 13 sandbox checks passed against http://127.0.0.1:8787</div>
               </div>
             </div>
             <aside class="notes"><p>Full step-by-step lab instructions live in labs/a0-sandbox-sanity.md.</p></aside>
@@ -271,7 +271,7 @@ npm run verify
               </div>
               <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 0">Avoiding writes leaves POST, PUT, PATCH, and DELETE untested.</p>
               <p class="feedback right" role="status" aria-live="polite" x-show="picked === 1"><strong>Right.</strong> TaskFlow partitions all D1 rows by <code>X-Session-Id</code>, giving each learner clean, resettable state.</p>
-              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Load loops burn shared free-tier quota; automated suites belong on the Local Twin (<code>127.0.0.1:8787</code>).</p>
+              <p class="feedback wrong" role="status" aria-live="polite" x-show="picked === 2">Load loops hit the <code>85k</code>/day soft quota (<code>429</code>); automated suites belong on your Local Twin or Codespace (<code>127.0.0.1:8787</code>).</p>
             </div>
             <aside class="notes"><p>Manual exploration works great on the hosted URL; heavy automated suites target the Local Twin.</p></aside>
           </section>
@@ -288,7 +288,7 @@ npm run verify
                 <li><label><input type="checkbox" @change="tick()" /> <span>Unauthenticated <code>GET /api/v1/tasks</code> returns <code>401 UNAUTHORIZED</code></span></label></li>
                 <li><label><input type="checkbox" @change="tick()" /> <span>Repeated <code>POST /api/v1/tasks</code> with <code>Idempotency-Key</code> returns the same ID</span></label></li>
                 <li><label><input type="checkbox" @change="tick()" /> <span><code>GET /api/v1/tasks/tsk_globex_1</code> returns <code>403</code> normally and <code>200</code> with <code>X-Bug-Mode: bola-bypass</code></span></label></li>
-                <li><label><input type="checkbox" @change="tick()" /> <span><code>npm run verify</code> passes all <code>12/12</code> checks</span></label></li>
+                <li><label><input type="checkbox" @change="tick()" /> <span><code>npm run verify</code> passes all <code>13/13</code> checks</span></label></li>
               </ul>
               <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Sanity test complete.</strong> A0 is done — move on to A1 · HTTP, REST &amp; API Fundamentals.</p>
               <p class="small muted" x-show="!passed" x-text="left + ' to go. Stuck? Press ↓ on Slides 3–4 or open labs/a0-sandbox-sanity.md.'"></p>

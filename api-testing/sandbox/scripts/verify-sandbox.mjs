@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Automated verification suite for the TaskFlow API Testing Sandbox.
- * Runs 12 checks covering health, OpenAPI, auth, tenant isolation, validation,
- * idempotency, state transitions, BOLA, BFLA, bug-mode toggles, 16KB guard, and reset.
+ * Runs 13 checks covering health, OpenAPI, auth, tenant isolation, validation,
+ * idempotency, state transitions, BOLA, BFLA, bug-mode toggles, 16KB guard, reset, and soft 429 quota.
  */
 import assert from "node:assert/strict";
 
@@ -51,7 +51,7 @@ async function login(email, password) {
 const checks = [];
 function pass(label) {
   checks.push(label);
-  console.log(`PASS [${checks.length}/12]: ${label}`);
+  console.log(`PASS [${checks.length}/13]: ${label}`);
 }
 
 async function run() {
@@ -205,6 +205,25 @@ async function run() {
   });
   assert.equal(sessionACheck.status, 200, "Deleting in SESSION_B must not affect SESSION_A");
   pass("16 KB payload limit (413), sandbox reset, and X-Session-Id isolation verified");
+
+  // 13. Polite soft daily-limit 429 guard
+  const quotaRes = await req("/api/v1/tasks", {
+    token: aliceToken,
+    sessionId: SESSION_A,
+    bugMode: "daily-limit-429",
+  });
+  assert.equal(quotaRes.status, 429);
+  assert.equal(quotaRes.json?.error?.code, "DAILY_SANDBOX_LIMIT_REACHED");
+  assert.ok(Number(quotaRes.headers.get("Retry-After")) > 0, "Expected positive Retry-After seconds");
+  assert.ok(
+    quotaRes.headers.get("X-Daily-Quota-Reset")?.endsWith("T00:00:00.000Z"),
+    "Expected UTC midnight reset header",
+  );
+  assert.equal(
+    quotaRes.json?.error?.details?.localTwinRepo,
+    "https://github.com/jon-salud/taskflow-api-sandbox",
+  );
+  pass("Polite soft daily-limit 429 returns Retry-After, reset timestamp, and Local Twin link");
 
   console.log(`\nAll ${checks.length} sandbox checks passed against ${BASE_URL}`);
 }

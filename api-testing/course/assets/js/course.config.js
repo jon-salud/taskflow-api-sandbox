@@ -8,7 +8,7 @@ window.COURSE_CONFIG = {
   lede:
     "A public, self-paced course covering HTTP fundamentals, contract design, manual exploration, dual-track automation (Playwright TS & pytest), authz/BOLA safety, and CI release gates — wired to the TaskFlow sandbox.",
   footer:
-    "Sandbox: <code>api-testing/sandbox/</code> (TaskFlow Hono + OpenAPI 3.1 + Cloudflare Workers/D1). Self-study course — R3 topics (B1, B3) are non-certifying.",
+    'Sandbox: <a href="https://github.com/jon-salud/taskflow-api-sandbox">jon-salud/taskflow-api-sandbox</a> (TaskFlow Hono + OpenAPI 3.1 + Cloudflare Workers/D1). Self-study course — R3 topics (B1, B3) are non-certifying.',
   comparison: {
     title: "Raw HTTP beside worked example",
     text: "Left shows the raw HTTP exchange or core rule. Right shows concrete test code or a realistic edge case.",
@@ -81,7 +81,7 @@ window.COURSE_CONFIG = {
   evidence: {
     label: "Portfolio repo / PR link",
     hint: "your fork or PR showing your verified TaskFlow API tests (self-study summary — non-certifying for R3)",
-    placeholder: "https://github.com/you/api-testing-sandbox/pull/1",
+    placeholder: "https://github.com/<you>/taskflow-api-sandbox/pull/1",
     type: "url",
     reviewerLabel: "Self-checked or peer reviewed by",
     reviewerHint: "your name (self-check) or a peer reviewer",

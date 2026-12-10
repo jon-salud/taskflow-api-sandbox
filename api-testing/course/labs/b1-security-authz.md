@@ -16,7 +16,7 @@ Write and run an automated outside-the-deck security test against TaskFlow that 
 ## Before you start
 
 - Complete the 5 formative checks in [B1 · API Security, Auth/Authz & Secrets](../track-b/b1-security-authz.html).
-- Start the TaskFlow Local Twin from `api-testing/sandbox/` (`npm run dev`, listening on `http://127.0.0.1:8787`) and confirm `.dev.vars` exists locally (gitignored).
+- Start the TaskFlow Local Twin from your clone or Codespace of `https://github.com/jon-salud/taskflow-api-sandbox` (`npm run dev`, listening on `http://127.0.0.1:8787`) and confirm `.dev.vars` exists locally (gitignored).
 - Have Node.js 20+ (or Playwright TS / Python `pytest` + `httpx`) and `curl` (`curl.exe` on Windows PowerShell) ready.
 - Optional secret scanner: `gitleaks` (`brew install gitleaks` / binary release) or `git status` + `git diff` inspection.
 
@@ -26,7 +26,7 @@ Write and run an automated outside-the-deck security test against TaskFlow that 
    - Use a dedicated `X-Session-Id` (for example `b1-sec-<timestamp>`) so your run never collides with other learners.
    - Fetch tokens dynamically from `POST /api/v1/auth/login` using the synthetic non-production demo fixtures (`alice@acme.test` / `demo-alice-pass` and `admin@acme.test` / `demo-admin-pass`). Do **not** save raw JWT strings into files or commit them.
 
-2. **Automate the 4 core security checks** (in Node, Playwright TS, or `pytest` + `httpx` inside your own practice branch/scratch folder — keep `api-testing/sandbox/` unmodified):
+2. **Automate the 4 core security checks** (in Node, Playwright TS, or `pytest` + `httpx` inside your own practice branch/scratch folder — keep the sandbox `src/` unmodified):
    - **Check 1 (`401` Unauthenticated):** `GET /api/v1/tasks` with `X-Session-Id` and **no** `Authorization` header → assert status `401` and `error.code === "UNAUTHORIZED"`.
    - **Check 2 (`403` BOLA Cross-Tenant):** `GET /api/v1/tasks/tsk_globex_1` with Alice's `acme` Bearer token → assert status `403` and `error.code === "FORBIDDEN"`.
    - **Check 3 (`403` BFLA Non-Admin):** `GET /api/v1/admin/stats` with Alice's token → assert status `403` and `error.code === "ADMIN_REQUIRED"`.
@@ -100,7 +100,7 @@ Read an optional `BUG_MODE` environment variable (`process.env.BUG_MODE` in Node
 <details>
 <summary>Show a self-contained Node 20+ automated self-grading security script (no dependencies)</summary>
 
-Save temporarily in a local scratch folder (outside `api-testing/sandbox/`), run with `node b1-check.mjs`, then run `BUG_MODE=bola-bypass node b1-check.mjs` to prove the BOLA check catches the bypass:
+Save temporarily in a local scratch folder (outside your `taskflow-api-sandbox` source folder), run with `node b1-check.mjs`, then run `BUG_MODE=bola-bypass node b1-check.mjs` to prove the BOLA check catches the bypass:
 
 ```js
 import assert from "node:assert/strict";

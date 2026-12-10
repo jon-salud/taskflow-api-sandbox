@@ -31,10 +31,10 @@ Configure a non-bypassable GitHub Actions CI release gate for the TaskFlow sandb
 3. **Create `.github/workflows/taskflow-b3-gate.yml`.**
    - Trigger on `pull_request` and `push` to your branch.
    - Check out the repo and set up Node 20 (plus Python 3.11+ if running `pytest`).
-   - Inside `api-testing/sandbox/`:
+   - From the root of your fork/template of `https://github.com/jon-salud/taskflow-api-sandbox`:
      1. Install dependencies (`npm ci`).
      2. Generate `.dev.vars` cleanly without printing the secret (`printf 'SANDBOX_SIGNING_SECRET=%s\n' "$SANDBOX_SIGNING_SECRET" > .dev.vars`).
-     3. Apply the local D1 migration (`npm run db:migrate:local`).
+     3. Apply the local D1 migration (`npx wrangler d1 migrations apply DB --local -y`).
      4. Start the Local Twin in the background (`nohup npm run dev > /tmp/taskflow-twin.log 2>&1 & echo $! > /tmp/twin.pid`).
      5. Poll `http://127.0.0.1:8787/health` until `200 OK` (fail fast after ~20 seconds if it never becomes ready).
      6. Run `npm run verify` **and** your Playwright TS or `pytest` API suite (no `continue-on-error: true`, no `|| true`).
@@ -42,7 +42,7 @@ Configure a non-bypassable GitHub Actions CI release gate for the TaskFlow sandb
 
 4. **Push the branch and confirm a clean green baseline.**
    - Open a draft PR against your fork's default branch and inspect the Actions run.
-   - Verify `All 12 sandbox checks passed against http://127.0.0.1:8787` appears in the job log and `SANDBOX_SIGNING_SECRET` is never printed.
+   - Verify `All 13 sandbox checks passed against http://127.0.0.1:8787` appears in the job log and `SANDBOX_SIGNING_SECRET` is never printed.
 
 ## Prove it can fail
 
@@ -111,7 +111,7 @@ npx wrangler d1 migrations apply DB --local --yes
 <details>
 <summary>Hint 3: Keeping secrets out of .dev.vars in Git and out of logs</summary>
 
-Confirm `.dev.vars` is ignored by `.gitignore` (`api-testing/sandbox/.gitignore`). Write it inside the workflow using `printf ... > .dev.vars` with `SANDBOX_SIGNING_SECRET` bound only in that step's `env:`, and never run `cat .dev.vars` or `set -x`.
+Confirm `.dev.vars` is ignored by `.gitignore` in your `taskflow-api-sandbox` repo. Write it inside the workflow using `printf ... > .dev.vars` with `SANDBOX_SIGNING_SECRET` bound only in that step's `env:`, and never run `cat .dev.vars` or `set -x`.
 
 </details>
 
@@ -131,9 +131,6 @@ on:
 jobs:
   api-gate:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: api-testing/sandbox
 
     steps:
       - name: Checkout repository
@@ -144,7 +141,6 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-          cache-dependency-path: api-testing/sandbox/package-lock.json
 
       - name: Install sandbox dependencies
         run: npm ci
@@ -154,7 +150,7 @@ jobs:
           SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
         run: |
           printf 'SANDBOX_SIGNING_SECRET=%s\n' "$SANDBOX_SIGNING_SECRET" > .dev.vars
-          npx wrangler d1 migrations apply DB --local --yes
+          npx wrangler d1 migrations apply DB --local -y
           nohup npm run dev > /tmp/taskflow-twin.log 2>&1 &
           echo $! > /tmp/twin.pid
           for i in $(seq 1 20); do

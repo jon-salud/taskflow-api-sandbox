@@ -4,10 +4,10 @@
 Mode: build: standard (public self-paced curriculum)
 Status: provisional — pending named Course Maintainer + Backup and 100% SME pre-release review of R3 modules (Topics 4 & 7)
 Gate status: G0: pass (TRAIN) | G1: pass (public self-paced scope & dual stack confirmed) | G2: provisional (T4 & T7 R3 industry-baseline S/L/D pending SME review) | G3: conflict documented (no human assessors in public self-paced delivery; mitigated with automated self-grading sandbox labs + non-certifying boundary) | G4: pass (25% R1 / 50% R2 / 25% R3 / 0% R4) | G5: open (maintainer & SME reviewer names pending)
-Assumptions: Industry-baseline SaaS REST S/L/D for all 8 topics; periodic frequency for T6–T8; hybrid sandbox hosted on Cloudflare Workers + D1 Free tier ($0/mo) for T1–T4 + identical Local Twin for T5–T7 automation/CI; public open-access hosting (no backend LMS); 15–25%/yr maintenance effort (including ~15% extra upkeep for dual Playwright TS + pytest/httpx tabs)
+Assumptions: Industry-baseline SaaS REST S/L/D for all 8 topics; periodic frequency for T6–T8; hybrid sandbox hosted on Cloudflare Workers + D1 Free tier ($0/mo, 85,000 req/day soft 429 guard) for T1–T4 + identical Local Twin / GitHub Codespaces repo (https://github.com/jon-salud/taskflow-api-sandbox) for T5–T7 automation/CI; public open-access hosting on a jonsalud.net subdomain (no backend LMS); 15–25%/yr maintenance effort (including ~15% extra upkeep for dual Playwright TS + pytest/httpx tabs)
 Open questions:
   1. Name Course Maintainer, Backup Maintainer, and 1–2 SME reviewers (AppSec + QA/CI Automation) for T4 & T7 pre-release review.
-  2. Confirm static HTML hosting venue (Cloudflare Pages / Workers Static Assets or GitHub Pages) and Workers Free tier domain/subdomain for the hosted API sandbox.
+  2. Confirm exact `jonsalud.net` subdomains for the static course (Cloudflare Pages) and hosted API sandbox (Workers Free tier).
 ```
 
 ---
@@ -21,8 +21,8 @@ Open questions:
   - **Outcome:** **`TRAIN`** (public open-to-all upskilling curriculum).
 - **Workplace transfer note (outside direct control):** Because this is a public, self-paced course rather than an internal corporate rollout, it cannot directly modify learners' workplace CI pipelines or PR workflows. To bridge transfer without corporate authority, the course ships:
   1. A **Hybrid Sandbox (1 Hono/TypeScript + OpenAPI 3.x codebase)** running in two modes:
-     - **Hosted Public Sandbox (Cloudflare Workers + D1, $0/mo Free tier)** with `X-Session-Id` namespace isolation, auto-expiring TTL, and opt-in `X-Bug-Mode` headers (`bola-bypass`, `schema-drift`, `flaky-503`) for zero-install T1–T4 manual, exploratory, and security practice (plus optional `httpbin.org` reference in T1).
-     - **Identical 1-Command Local Twin (`localhost:8787`)** (`npm run sandbox` / `docker compose up`) for offline study, T5–T6 automated Playwright TS / `pytest`+`httpx` suites, and deterministic T7 GitHub Actions CI runs.
+     - **Hosted Public Sandbox (Cloudflare Workers + D1, $0/mo Free tier)** with `X-Session-Id` namespace isolation, auto-expiring TTL, `85,000` req/day polite `429` soft cap, and opt-in `X-Bug-Mode` headers (`bola-bypass`, `schema-drift`, `flaky-503`, `daily-limit-429`) for zero-install T1–T4 manual, exploratory, and security practice (plus optional `httpbin.org` reference in T1).
+     - **Identical Local Twin / GitHub Codespaces (`https://github.com/jon-salud/taskflow-api-sandbox`)** (`npm run dev` on `localhost:8787` or 1-click Codespaces `.devcontainer`) for offline study, T5–T6 automated Playwright TS / `pytest`+`httpx` suites, and deterministic T7 GitHub Actions CI runs.
   2. **Adoptable workplace job aids** (PR API-test checklist, secret-scanner config snippet, OpenAPI linter config) learners can bring back to their own teams.
 
 ---
@@ -215,7 +215,7 @@ flowchart LR
 - **Sandbox Hosting & Spend Model (Cloudflare Workers + D1):**
   - **Recommended default — Workers Free + D1 Free ($0/month, zero surprise-bill risk):** Includes `100,000` Worker requests/day (10 ms CPU/invocation, $0 egress) and `5,000,000` D1 rows read/day + `100,000` D1 rows written/day + `5 GB` storage. Exceeding a daily limit returns an error until `00:00 UTC` rather than billing a card. Use **D1** rather than Workers KV (`1,000` writes/day Free cap is too small for CRUD labs). Static HTML course hosting on Cloudflare Pages / Workers Static Assets or GitHub Pages is also **$0/month**.
   - **Optional scale path — Workers Paid ($5/month):** Only needed if traffic consistently exceeds `100,000` req/day; includes `10M` Worker requests/month (`$0.30/M` overage), `25B` D1 rows read/month, `50M` D1 rows written/month, and `5 GB` D1 storage. Before upgrading, enable per-IP rate limits and billing/usage alerts.
-  - **Abuse & cost guardrails:** Enforce `X-Session-Id` isolation with 1–24 h TTL cleanup cron, `16 KB` max request payload, synthetic seeded accounts only (zero user registration or PII), per-IP rate limiting, and keep heavy T5–T7 automated loops and CI runs on the **Local Twin (`localhost:8787`)** so they consume zero hosted quota.
+  - **Abuse & cost guardrails:** Enforce `X-Session-Id` isolation with 24 h TTL cleanup cron, `16 KB` max request payload, synthetic seeded accounts only (zero user registration or PII), per-IP rate limiting, a polite **`85,000` req/day soft `429` guard** in D1 (`Retry-After` until `00:00 UTC`, linking to `https://github.com/jon-salud/taskflow-api-sandbox`), and keep heavy T5–T7 automated loops and CI runs on the **Local Twin / Codespaces** so they consume zero hosted quota.
 - **Automated upkeep guard:** Run GitHub Actions CI smoke tests on the course repository every week and on every PR to verify both **Playwright TS** and **`pytest` + `httpx`** sandbox labs and graders pass cleanly against pinned container images.
 - **Maintenance effort:** Plan **15–25% of initial build effort per year** for upkeep (including ~15% extra maintenance for dual-track TS + Python code tabs).
 - **Sunset criteria:** Archive modules if a tool is deprecated/replaced, or if platform shifts make a manual step obsolete.
@@ -230,11 +230,11 @@ flowchart LR
 |---|---|---|
 | **Public self-paced delivery vs. R3 topics (T4, T7)** | No human assessors or corporate LMS to satisfy `observed_reps_min: 1` and external evidence retention | Keep T4 & T7 at R3 rigor; replace human observation with automated self-grading sandbox/CI harnesses + critical-error checks; label **self-study only, non-certifying**. *Residual risk:* learners can inspect solutions or misjudge real prod pressure without human coaching. |
 | **Dual-track code tabs (`Playwright TS` + `pytest`/`httpx`)** | Doubles code-snippet maintenance and increases drift risk across tool releases | Pin sandbox dependencies, generate lab checks cleanly, and run automated weekly CI smoke tests on both tracks. |
-| **Public Cloudflare sandbox abuse or daily free-tier cap exhaustion** | Bots, load scripts, or spikes could exhaust the `100k`/day Free tier or pollute shared state | Workers Free hard-caps at `00:00 UTC` with **$0 surprise-bill risk**; pair with `X-Session-Id` TTL purge, `16 KB` payload limit, per-IP rate limiting, synthetic zero-PII data, and seamless fallback to the **Local Twin** (`npm run sandbox` / `docker compose up`). |
+| **Public Cloudflare sandbox abuse or daily free-tier cap exhaustion** | Bots, load scripts, or spikes could exhaust the `100k`/day Free tier or pollute shared state | Workers Free hard-caps at `00:00 UTC` with **$0 surprise-bill risk**; pair with `85k`/day polite `429` soft cap, `X-Session-Id` TTL purge, `16 KB` payload limit, per-IP rate limiting, synthetic zero-PII data, and seamless fallback to `https://github.com/jon-salud/taskflow-api-sandbox` (Local Twin or 1-click Codespaces). |
 
 ### Open items before v1.0 launch
 1. Assign named **Course Maintainer**, **Backup Maintainer**, and **1–2 SME Reviewers** (AppSec + QA/CI) to confirm T4/T7 `S, L, D` scores and complete 100% R3 pre-release review.
-2. Confirm static HTML hosting venue (Cloudflare Pages / Workers Static Assets or GitHub Pages) and Workers Free tier domain/subdomain for the hosted API sandbox.
+2. Confirm exact `jonsalud.net` subdomains for Cloudflare Pages (static HTML course) and Cloudflare Workers Free tier (hosted API sandbox).
 3. Verify current edition references for **OWASP API Security Top 10** and **OpenAPI 3.x** (`assumed, verify`).
 
 ---

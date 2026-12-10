@@ -117,25 +117,23 @@
                 <div class="col-title">Rule · Clean GitHub Actions job</div>
                 <div class="tabset" data-group="lang">
                   <div data-tab-panel="ts"><pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
-- name: Start Local Twin &amp; run Playwright + verify
+- name: Start Local Twin & run Playwright + verify
   env:
     SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
   run: |
-    cd api-testing/sandbox
-    npx wrangler d1 migrations apply DB --local --yes
-    npx wrangler dev --port 8787 &amp;
+    npx wrangler d1 migrations apply DB --local -y
+    npx wrangler dev --port 8787 &
     npx wait-on http://127.0.0.1:8787/health -t 20000
     npx playwright test --project=api
     npm run verify
                   </script></code></pre></div>
                   <div data-tab-panel="py"><pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
-- name: Start Local Twin &amp; run pytest + verify
+- name: Start Local Twin & run pytest + verify
   env:
     SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
   run: |
-    cd api-testing/sandbox
-    npx wrangler d1 migrations apply DB --local --yes
-    npx wrangler dev --port 8787 &amp;
+    npx wrangler d1 migrations apply DB --local -y
+    npx wrangler dev --port 8787 &
     timeout 20 bash -c 'until curl -sf http://127.0.0.1:8787/health; do sleep 1; done'
     pytest tests/api -q
     npm run verify
@@ -182,7 +180,7 @@ flowchart LR
               <div class="bad-code">
                 <span class="label">Broken CI workflow step</span>
                 <pre class="xs"><code class="language-yaml" data-trim><script type="text/template">
-- name: API security &amp; contract gate
+- name: API security & contract gate
   continue-on-error: true
   env:
     SANDBOX_SIGNING_SECRET: ${{ secrets.SANDBOX_SIGNING_SECRET }}
