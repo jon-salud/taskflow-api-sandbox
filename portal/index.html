@@ -150,65 +150,42 @@
             <a class="roadmap-link" href="#waitlist" data-feature="waitlistForm">Join updates →</a>
           </li>
         </ol>
+
+        <div class="notify-strip" id="waitlist" data-feature="waitlistForm">
+          <div class="notify-copy">
+            <p class="eyebrow">// New course alerts</p>
+            <p class="sub">Get one email when Course #2 or #3 drops. Zero spam.</p>
+          </div>
+
+          <form id="waitlist-form" class="notify-form" novalidate>
+            <div class="notify-row">
+              <label class="sr-only" for="wl-email">Email address</label>
+              <input
+                id="wl-email"
+                name="email"
+                type="email"
+                required
+                maxlength="254"
+                autocomplete="email"
+                placeholder="you@company.com"
+                data-clarity-mask="true"
+              />
+              <button class="btn" type="submit" data-submit>Notify me →</button>
+            </div>
+
+            <div class="hp-field" aria-hidden="true">
+              <label for="wl-company-site">Company website</label>
+              <input id="wl-company-site" name="company_website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+
+            <div class="turnstile-slot" id="turnstile-waitlist"></div>
+            <p class="form-status" id="wl-status" role="status" aria-live="polite"></p>
+          </form>
+        </div>
       </section>
 
-      <section class="section" id="forms-section">
+      <section class="section" id="forms-section" data-feature="workshopForm" hidden>
         <div class="forms-grid single">
-          <article class="form-card" id="waitlist" data-feature="waitlistForm">
-            <p class="eyebrow">// 01 Release Updates</p>
-            <h3>Notify me when Course #2 drops</h3>
-            <p class="sub">Low-volume release announcements only — never shared, never spammed.</p>
-
-            <form id="waitlist-form" novalidate>
-              <div class="field">
-                <label for="wl-email">Email address</label>
-                <input
-                  id="wl-email"
-                  name="email"
-                  type="email"
-                  required
-                  maxlength="254"
-                  autocomplete="email"
-                  placeholder="you@company.com"
-                  data-clarity-mask="true"
-                />
-              </div>
-
-              <div class="field">
-                <label for="wl-role">Primary role (optional)</label>
-                <select id="wl-role" name="role">
-                  <option value="">Select a role…</option>
-                  <option value="qa-sdet">QA Engineer / SDET</option>
-                  <option value="backend-fullstack">Backend / Full-Stack Engineer</option>
-                  <option value="eng-lead">Engineering / QA Lead</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-
-              <fieldset class="field check-row">
-                <legend>Interested in (optional)</legend>
-                <label>
-                  <input type="checkbox" name="interests" value="playwright-ui" />
-                  <span>Playwright UI Testing</span>
-                </label>
-                <label>
-                  <input type="checkbox" name="interests" value="cicd-gates" />
-                  <span>CI/CD Quality Gates</span>
-                </label>
-              </fieldset>
-
-              <div class="hp-field" aria-hidden="true">
-                <label for="wl-company-site">Company website</label>
-                <input id="wl-company-site" name="company_website" type="text" tabindex="-1" autocomplete="off" />
-              </div>
-
-              <div class="turnstile-slot" id="turnstile-waitlist"></div>
-
-              <button class="btn" type="submit" data-submit>Notify me →</button>
-              <p class="form-status" id="wl-status" role="status" aria-live="polite"></p>
-            </form>
-          </article>
-
           <article class="form-card" id="workshop" data-feature="workshopForm" hidden>
             <p class="eyebrow">// 02 Engineering &amp; QA Teams</p>
             <h3>Book a live team workshop</h3>

@@ -25,6 +25,13 @@ export interface WorkshopInsert {
   message: string;
 }
 
+export interface CourseRatingInsert {
+  course: string;
+  track: string;
+  rating: number;
+  feedback: string | null;
+}
+
 function prepareDedupLockUpsert(db: D1Database, dedupKey: string, expiresAt: number, nowSec: number): D1PreparedStatement {
   return db
     .prepare(
@@ -117,6 +124,30 @@ export async function insertWorkshopInquiryDeduped(
          )`,
       )
       .bind(createdAt, ws.name, ws.email, ws.teamSize, ws.message, dedupKey, nowSec),
+    prepareDedupLockUpsert(db, dedupKey, expiresAt, nowSec),
+  ]);
+  return { deduplicated: (insertRes.meta.changes ?? 0) === 0 };
+}
+
+export async function insertCourseRatingDeduped(
+  db: D1Database,
+  rec: CourseRatingInsert,
+  dedupKey: string,
+  ttlSec: number,
+): Promise<{ deduplicated: boolean }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = nowSec + ttlSec;
+  const createdAt = new Date().toISOString();
+  const [insertRes] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO course_ratings (created_at, course, track, rating, feedback)
+         SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE NOT EXISTS (
+           SELECT 1 FROM dedup_locks WHERE hash_key = ?6 AND expires_at > ?7
+         )`,
+      )
+      .bind(createdAt, rec.course, rec.track, rec.rating, rec.feedback, dedupKey, nowSec),
     prepareDedupLockUpsert(db, dedupKey, expiresAt, nowSec),
   ]);
   return { deduplicated: (insertRes.meta.changes ?? 0) === 0 };

@@ -10,6 +10,7 @@ export type AppEnv = Omit<
   | "TELEMETRY_LIMITER"
   | "FEATURE_WAITLIST_FORM"
   | "FEATURE_WORKSHOP_FORM"
+  | "FEATURE_COURSE_FEEDBACK"
 > & {
   ENVIRONMENT: string;
   TURNSTILE_SECRET_KEY?: string;
@@ -21,6 +22,7 @@ export type AppEnv = Omit<
   DAILY_FORM_LIMIT?: string;
   FEATURE_WAITLIST_FORM?: string;
   FEATURE_WORKSHOP_FORM?: string;
+  FEATURE_COURSE_FEEDBACK?: string;
   /** PostHog project API key (phc_...). Unset = telemetry is validated, metered, and dropped. */
   POSTHOG_API_KEY?: string;
   /** PostHog ingestion host, e.g. https://eu.i.posthog.com (or a local mock in dev). */

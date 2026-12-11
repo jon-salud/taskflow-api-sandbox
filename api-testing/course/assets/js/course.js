@@ -186,6 +186,49 @@
     });
     return { total: list.length, done, checks, firstTry, complete: list.length > 0 && done === list.length };
   }
+  function totalCompletedModules() {
+    return MODULES.filter((m) => BUILT.has(m.id) && moduleStatus(m.id) === "done").length;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Cross-course non-PII alert & track-rating flags (zero email in storage)
+   * ------------------------------------------------------------------ */
+  const ALERTS_KEY = "learn-jonsalud.alerts.v1";
+  function readAlertsState() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ALERTS_KEY) || "{}");
+      return {
+        subscribed: !!raw.subscribed,
+        dismissed: !!raw.dismissed,
+        ratedTracks: raw.ratedTracks && typeof raw.ratedTracks === "object" ? raw.ratedTracks : {},
+      };
+    } catch {
+      return { subscribed: false, dismissed: false, ratedTracks: {} };
+    }
+  }
+  function writeAlertsState(next) {
+    try {
+      localStorage.setItem(ALERTS_KEY, JSON.stringify(next));
+    } catch {}
+    window.dispatchEvent(new CustomEvent("pwt-alerts"));
+  }
+  const trackRatingKey = (track) => `${CFG.courseSlug || "api-testing"}:${track}`;
+  const isTrackRated = (track) => Boolean(readAlertsState().ratedTracks[trackRatingKey(track)]);
+  function markTrackRated(track) {
+    const s = readAlertsState();
+    s.ratedTracks[trackRatingKey(track)] = true;
+    writeAlertsState(s);
+  }
+  function markSubscribed() {
+    const s = readAlertsState();
+    s.subscribed = true;
+    writeAlertsState(s);
+  }
+  function dismissAlertsNudge() {
+    const s = readAlertsState();
+    s.dismissed = true;
+    writeAlertsState(s);
+  }
 
   /* ------------------------------------------------------------------ *
    * Toolbar (injected into <header class="pwt-toolbar" data-module="a3">)
@@ -879,8 +922,13 @@
       done: false,
       checks: 0,
       firstTry: 0,
+      rateTick: 0,
+      courseFeedbackEnabled: false,
+      configChecked: false,
       init() {
         this.refresh();
+        window.addEventListener("pwt-alerts", () => this.rateTick++);
+        window.addEventListener("pwt:prefs", () => this.rateTick++);
       },
       refresh() {
         const m = mod(currentModule());
@@ -890,6 +938,28 @@
         this.firstTry = rec.filter((c) => c.passed && c.attempts === 1).length;
         this.total = all.length;
         this.done = !!m.completed;
+        this.checkRatingFeature();
+      },
+      checkRatingFeature() {
+        if (!isHostedRuntime() || this.configChecked) return;
+        const m = MODULES.find((x) => x.id === currentModule());
+        if (!m || !trackSummary(m.track).complete || isTrackRated(m.track)) return;
+        this.configChecked = true;
+        getPlatformConfig().then((cfg) => {
+          this.courseFeedbackEnabled = Boolean(cfg?.features?.courseFeedback);
+          this.rateTick++;
+        });
+      },
+      get canRateTrack() {
+        this.rateTick;
+        if (!this.courseFeedbackEnabled || !isHostedRuntime() || state.prefs.mode !== "self" || BROWSE) return false;
+        const m = MODULES.find((x) => x.id === currentModule());
+        if (!m) return false;
+        return trackSummary(m.track).complete && !isTrackRated(m.track);
+      },
+      openRating() {
+        const m = MODULES.find((x) => x.id === currentModule());
+        if (m) openRatingDrawer(m.track);
       },
       finish() {
         this.refresh();
@@ -899,6 +969,7 @@
         }
         markModuleComplete(currentModule());
         this.done = true;
+        this.checkRatingFeature();
       },
     }));
   });
@@ -995,7 +1066,71 @@
   });
   window.addEventListener("pagehide", flushTelemetry);
 
-  let fbBackdrop, fbDrawer, fbTurnstileWidgetId = null, fbTurnstileSiteKey = "", fbTurnstileLoaded = false;
+  let platformConfigPromise = null;
+  function getPlatformConfig() {
+    if (!isHostedRuntime()) return Promise.resolve(null);
+    if (!platformConfigPromise) {
+      platformConfigPromise = fetch("/api/config")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    }
+    return platformConfigPromise;
+  }
+
+  let turnstileApiPromise = null;
+  function loadTurnstileApi() {
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    if (!turnstileApiPromise) {
+      turnstileApiPromise = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.async = true;
+        s.defer = true;
+        s.onload = () => resolve(window.turnstile);
+        s.onerror = () => reject(new Error("Turnstile failed to load."));
+        document.head.appendChild(s);
+      });
+    }
+    return turnstileApiPromise;
+  }
+
+  async function mountTurnstileIn(slotEl, action) {
+    if (!slotEl || !isHostedRuntime()) return { siteKey: "", widgetId: null };
+    const cfg = await getPlatformConfig();
+    const siteKey = cfg?.turnstileSiteKey || "";
+    if (!siteKey) return { siteKey: "", widgetId: null };
+    if (slotEl.dataset.widgetId !== undefined) {
+      return { siteKey, widgetId: slotEl.dataset.widgetId };
+    }
+    try {
+      const ts = await loadTurnstileApi();
+      if (slotEl.dataset.widgetId !== undefined) {
+        return { siteKey, widgetId: slotEl.dataset.widgetId };
+      }
+      const widgetId = ts.render(slotEl, {
+        sitekey: siteKey,
+        action,
+        theme: state.prefs.theme === "dark" ? "dark" : "light",
+      });
+      slotEl.dataset.widgetId = String(widgetId);
+      return { siteKey, widgetId };
+    } catch {
+      return { siteKey, widgetId: null };
+    }
+  }
+
+  function getWidgetToken(slotEl) {
+    const id = slotEl?.dataset?.widgetId;
+    if (id === undefined || !window.turnstile) return "";
+    return window.turnstile.getResponse(id) || "";
+  }
+
+  function resetWidget(slotEl) {
+    const id = slotEl?.dataset?.widgetId;
+    if (id !== undefined && window.turnstile) window.turnstile.reset(id);
+  }
+
+  let fbBackdrop, fbDrawer, fbTurnstileSiteKey = "";
   function getFeedbackContext() {
     const modId = currentModule();
     const indices = window.pwtDeck?.getIndices?.() ?? { h: 0, v: 0 };
@@ -1013,32 +1148,10 @@
     };
   }
 
-  function ensureFeedbackTurnstile() {
-    if (!isHostedRuntime() || fbTurnstileLoaded) return;
-    fbTurnstileLoaded = true;
-    fetch("/api/config")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg) => {
-        if (!cfg?.turnstileSiteKey) return;
-        fbTurnstileSiteKey = cfg.turnstileSiteKey;
-        const mount = () => {
-          const slot = fbDrawer?.querySelector("#pwt-fb-turnstile");
-          if (!slot || !window.turnstile || fbTurnstileWidgetId !== null) return;
-          fbTurnstileWidgetId = window.turnstile.render(slot, {
-            sitekey: fbTurnstileSiteKey,
-            action: "feedback",
-            theme: state.prefs.theme === "dark" ? "dark" : "light",
-          });
-        };
-        if (window.turnstile) return mount();
-        const s = document.createElement("script");
-        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-        s.async = true;
-        s.defer = true;
-        s.onload = mount;
-        document.head.appendChild(s);
-      })
-      .catch(() => {});
+  async function ensureFeedbackTurnstile() {
+    const slot = fbDrawer?.querySelector("#pwt-fb-turnstile");
+    const res = await mountTurnstileIn(slot, "feedback");
+    if (res.siteKey) fbTurnstileSiteKey = res.siteKey;
   }
 
   function closeFeedbackDrawer() {
@@ -1130,9 +1243,8 @@
           return;
         }
 
-        const token = fbTurnstileSiteKey && fbTurnstileWidgetId !== null && window.turnstile
-          ? window.turnstile.getResponse(fbTurnstileWidgetId) || ""
-          : "";
+        const slotEl = fbDrawer.querySelector("#pwt-fb-turnstile");
+        const token = getWidgetToken(slotEl);
         if (fbTurnstileSiteKey && !token) {
           statusEl.className = "pwt-fb-status err";
           statusEl.textContent = "Please complete the verification check first.";
@@ -1166,13 +1278,13 @@
           if (!res.ok) {
             statusEl.className = "pwt-fb-status err";
             statusEl.textContent = json.error || "Could not submit feedback. Please retry.";
-            if (fbTurnstileWidgetId !== null && window.turnstile) window.turnstile.reset(fbTurnstileWidgetId);
+            resetWidget(slotEl);
             return;
           }
           statusEl.className = "pwt-fb-status ok";
           statusEl.textContent = "Thanks — feedback recorded for this slide.";
           form.querySelector("#pwt-fb-note").value = "";
-          if (fbTurnstileWidgetId !== null && window.turnstile) window.turnstile.reset(fbTurnstileWidgetId);
+          resetWidget(slotEl);
         } catch {
           statusEl.className = "pwt-fb-status err";
           statusEl.textContent = "Network error. Your note is still here — please retry.";
@@ -1198,6 +1310,195 @@
     fbDrawer.querySelector("#pwt-fb-note").focus();
   }
 
+  /* ------------------------------------------------------------------ *
+   * End-of-track Rating & Feedback drawer (course map & capstone)
+   * ------------------------------------------------------------------ */
+  let rateBackdrop, rateDrawer, rateTrack = "", rateValue = 0, rateSiteKey = "";
+  function closeRatingDrawer() {
+    if (rateBackdrop) rateBackdrop.hidden = true;
+    if (rateDrawer) rateDrawer.hidden = true;
+  }
+
+  async function openRatingDrawer(track) {
+    rateTrack = track;
+    rateValue = 0;
+    const cfg = await getPlatformConfig();
+    if (cfg?.features?.courseFeedback === false) {
+      toast("Track rating is currently disabled.");
+      return;
+    }
+
+    if (!rateDrawer) {
+      rateBackdrop = document.createElement("div");
+      rateBackdrop.className = "pwt-fb-backdrop";
+      rateBackdrop.hidden = true;
+      rateBackdrop.addEventListener("click", closeRatingDrawer);
+
+      rateDrawer = document.createElement("aside");
+      rateDrawer.className = "pwt-fb-drawer";
+      rateDrawer.setAttribute("role", "dialog");
+      rateDrawer.setAttribute("aria-modal", "true");
+      rateDrawer.setAttribute("aria-labelledby", "pwt-rate-title");
+      rateDrawer.hidden = true;
+      rateDrawer.innerHTML = `
+        <div class="pwt-fb-head">
+          <h2 id="pwt-rate-title">Rate this track</h2>
+          <button type="button" class="pwt-fb-close" aria-label="Close rating drawer">×</button>
+        </div>
+        <p class="pwt-fb-ctx" id="pwt-rate-ctx"></p>
+        <form id="pwt-rate-form" novalidate>
+          <span class="pwt-fb-label">How useful was this track?</span>
+          <div class="pwt-rating-row" role="radiogroup" aria-label="Track rating">
+            ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="pwt-rate-btn" data-rating="${n}" role="radio" aria-checked="false">${n}</button>`).join("")}
+          </div>
+          <label class="pwt-fb-label" for="pwt-rate-note">Feedback &amp; future topics <span class="muted">(optional)</span></label>
+          <textarea id="pwt-rate-note" name="feedback" maxlength="1500" data-clarity-mask="true"
+            placeholder="What clicked? Any features or future trainings you want to see?"></textarea>
+          <div id="pwt-rate-email-wrap" class="pwt-rate-email-wrap"></div>
+          <div class="hp-field" aria-hidden="true">
+            <label for="pwt-rate-hp">Company website</label>
+            <input id="pwt-rate-hp" name="company_website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div id="pwt-rate-turnstile" class="pwt-fb-turnstile"></div>
+          <div class="pwt-fb-actions">
+            <button class="btn" type="submit" id="pwt-rate-submit">Submit rating</button>
+          </div>
+          <p class="pwt-fb-status" id="pwt-rate-status" role="status" aria-live="polite"></p>
+        </form>
+      `;
+
+      rateDrawer.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeRatingDrawer();
+          return;
+        }
+        e.stopPropagation();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && rateDrawer && !rateDrawer.hidden) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeRatingDrawer();
+        }
+      }, true);
+      rateDrawer.querySelector(".pwt-fb-close").addEventListener("click", closeRatingDrawer);
+
+      rateDrawer.querySelectorAll(".pwt-rate-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          rateValue = Number(btn.dataset.rating);
+          rateDrawer.querySelectorAll(".pwt-rate-btn").forEach((b) => {
+            const on = Number(b.dataset.rating) === rateValue;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-checked", String(on));
+          });
+        });
+      });
+
+      const form = rateDrawer.querySelector("#pwt-rate-form");
+      const slotEl = rateDrawer.querySelector("#pwt-rate-turnstile");
+      const mountRate = async () => {
+        const res = await mountTurnstileIn(slotEl, "course_feedback");
+        if (res.siteKey) rateSiteKey = res.siteKey;
+      };
+      form.addEventListener("focusin", mountRate, { once: true });
+      form.addEventListener("click", mountRate, { once: true });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const statusEl = rateDrawer.querySelector("#pwt-rate-status");
+        const submitBtn = rateDrawer.querySelector("#pwt-rate-submit");
+        if (!rateValue) {
+          statusEl.className = "pwt-fb-status err";
+          statusEl.textContent = "Please select a rating (1–5) first.";
+          return;
+        }
+
+        await mountRate();
+        const token = getWidgetToken(slotEl);
+        if (rateSiteKey && !token) {
+          statusEl.className = "pwt-fb-status err";
+          statusEl.textContent = "Please complete the verification check first.";
+          return;
+        }
+
+        const fd = new FormData(form);
+        const feedback = String(fd.get("feedback") || "").trim();
+        const notifyEmail = String(fd.get("notify_email") || "").trim();
+        const hp = String(fd.get("company_website") || "");
+
+        submitBtn.disabled = true;
+        statusEl.className = "pwt-fb-status";
+        statusEl.textContent = "Sending…";
+
+        try {
+          const res = await fetch("/api/course-feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              course: CFG.courseSlug || "api-testing",
+              track: rateTrack,
+              rating: rateValue,
+              feedback,
+              notify_email: notifyEmail,
+              company_website: hp,
+              turnstileToken: token,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            statusEl.className = "pwt-fb-status err";
+            statusEl.textContent = json.error || "Could not submit rating. Please retry.";
+            resetWidget(slotEl);
+            return;
+          }
+          markTrackRated(rateTrack);
+          if (json.subscribed) markSubscribed();
+          statusEl.className = "pwt-fb-status ok";
+          statusEl.textContent = json.subscribed
+            ? "✓ Thanks — feedback recorded and course alerts enabled."
+            : "✓ Thanks — your track feedback was recorded.";
+          resetWidget(slotEl);
+        } catch {
+          statusEl.className = "pwt-fb-status err";
+          statusEl.textContent = "Network error. Please retry.";
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      document.body.append(rateBackdrop, rateDrawer);
+    }
+
+    const alerts = readAlertsState();
+    const canWaitlist = cfg?.features?.waitlistForm !== false;
+    rateDrawer.querySelector("#pwt-rate-ctx").textContent = `${CFG.title} // Track ${track} · ${TRACKS[track]?.name ?? ""}`;
+    rateDrawer.querySelectorAll(".pwt-rate-btn").forEach((b) => {
+      b.classList.remove("active");
+      b.setAttribute("aria-checked", "false");
+    });
+    rateDrawer.querySelector("#pwt-rate-note").value = "";
+    const statusEl = rateDrawer.querySelector("#pwt-rate-status");
+    statusEl.textContent = "";
+    statusEl.className = "pwt-fb-status";
+
+    const emailWrap = rateDrawer.querySelector("#pwt-rate-email-wrap");
+    if (alerts.subscribed) {
+      emailWrap.innerHTML = `<p class="pwt-rate-subnote">✓ Already subscribed to new-course alerts.</p>`;
+    } else if (canWaitlist) {
+      emailWrap.innerHTML = `
+        <label class="pwt-fb-label" for="pwt-rate-email">Get notified about new trainings <span class="muted">(optional)</span></label>
+        <input id="pwt-rate-email" name="notify_email" type="email" maxlength="254" autocomplete="email"
+          placeholder="you@company.com" data-clarity-mask="true" />`;
+    } else {
+      emailWrap.innerHTML = "";
+    }
+
+    rateBackdrop.hidden = false;
+    rateDrawer.hidden = false;
+    rateDrawer.querySelector(".pwt-rate-btn")?.focus();
+  }
+
   window.PWT = {
     CFG,
     BROWSE,
@@ -1212,10 +1513,22 @@
     setPref,
     moduleStatus,
     trackSummary,
+    totalCompletedModules,
     startDeck,
     markModuleComplete,
     certificateId,
     toast,
+    isHostedRuntime,
+    getPlatformConfig,
+    mountTurnstileIn,
+    getWidgetToken,
+    resetWidget,
+    readAlertsState,
+    markSubscribed,
+    dismissAlertsNudge,
+    isTrackRated,
+    markTrackRated,
+    openRatingDrawer,
     resetProgress() {
       const prefs = state.prefs;
       state = empty();

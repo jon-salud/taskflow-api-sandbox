@@ -65,6 +65,27 @@
             </div>
           </template>
         </div>
+
+        <aside class="milestone-nudge" x-show="showMilestoneNudge" x-cloak aria-label="New course alerts">
+          <div class="milestone-copy">
+            <p class="eyebrow">// Enjoying the course?</p>
+            <p>You've completed <b x-text="completedCount"></b> modules — get one email when Course #2 (Playwright UI) launches.</p>
+          </div>
+          <form class="milestone-form" @submit.prevent="submitNudge()" @focusin="mountNudgeTurnstile()" @click="mountNudgeTurnstile()" novalidate>
+            <div class="milestone-row">
+              <label class="sr-only" for="cm-nudge-email">Email address</label>
+              <input id="cm-nudge-email" type="email" x-model.trim="nudgeEmail" required maxlength="254" autocomplete="email" placeholder="you@company.com" data-clarity-mask="true" />
+              <button class="btn" type="submit" :disabled="nudgeSending">Notify me →</button>
+              <button class="milestone-dismiss" type="button" @click="dismissNudge()" aria-label="Dismiss notification prompt">Dismiss</button>
+            </div>
+            <div class="hp-field" aria-hidden="true">
+              <label for="cm-nudge-hp">Company website</label>
+              <input id="cm-nudge-hp" type="text" x-model="nudgeHp" tabindex="-1" autocomplete="off" />
+            </div>
+            <div id="cm-nudge-turnstile" class="pwt-fb-turnstile"></div>
+            <p class="pwt-fb-status" :class="nudgeStatusKind" x-show="nudgeStatus" x-text="nudgeStatus" role="status" aria-live="polite"></p>
+          </form>
+        </aside>
       </section>
 
       <div class="workbench">
@@ -114,7 +135,15 @@
                 </div>
                 <div class="cert-box" :class="{ ready: summary(t).complete }">
                   <template x-if="summary(t).complete">
-                    <a class="btn" :href="'certificate.html?track=' + t">Claim certificate →</a>
+                    <div class="cert-box-actions">
+                      <template x-if="canRateTrack(t)">
+                        <button type="button" class="btn secondary" @click="openRate(t)">Rate Track</button>
+                      </template>
+                      <template x-if="isRated(t)">
+                        <span class="cert-rated-pill">✓ Track rated</span>
+                      </template>
+                      <a class="btn" :href="'certificate.html?track=' + t">Claim certificate →</a>
+                    </div>
                   </template>
                   <template x-if="!summary(t).complete">
                     <p class="small muted">Certificate unlocks in <b x-text="summary(t).total - summary(t).done"></b> module(s)</p>
@@ -169,8 +198,103 @@
           tracks: PWT.TRACKS,
           trackKeys: Object.keys(PWT.TRACKS),
           tick: 0,
+          isHosted: PWT.isHostedRuntime(),
+          features: { waitlistForm: false, courseFeedback: false },
+          nudgeEmail: "",
+          nudgeHp: "",
+          nudgeStatus: "",
+          nudgeStatusKind: "",
+          nudgeSending: false,
+          nudgeSiteKey: "",
           init() {
             this.$nextTick(() => PWT.applyPrefs());
+            window.addEventListener("pwt-alerts", () => this.tick++);
+            PWT.getPlatformConfig().then((cfg) => {
+              if (cfg?.features) {
+                this.features = {
+                  waitlistForm: !!cfg.features.waitlistForm,
+                  courseFeedback: !!cfg.features.courseFeedback,
+                };
+              }
+              if (cfg?.turnstileSiteKey) this.nudgeSiteKey = cfg.turnstileSiteKey;
+              this.tick++;
+            });
+          },
+          get completedCount() {
+            this.tick;
+            return PWT.totalCompletedModules();
+          },
+          get showMilestoneNudge() {
+            this.tick;
+            if (!this.isHosted || !this.features.waitlistForm) return false;
+            const alerts = PWT.readAlertsState();
+            return this.completedCount >= 2 && !alerts.subscribed && !alerts.dismissed;
+          },
+          canRateTrack(t) {
+            this.tick;
+            return this.isHosted && this.features.courseFeedback && PWT.trackSummary(t).complete && !PWT.isTrackRated(t);
+          },
+          isRated(t) {
+            this.tick;
+            return PWT.isTrackRated(t);
+          },
+          openRate(t) {
+            PWT.openRatingDrawer(t);
+          },
+          async mountNudgeTurnstile() {
+            const slot = document.getElementById("cm-nudge-turnstile");
+            const res = await PWT.mountTurnstileIn(slot, "waitlist");
+            if (res.siteKey) this.nudgeSiteKey = res.siteKey;
+          },
+          dismissNudge() {
+            PWT.dismissAlertsNudge();
+            this.tick++;
+          },
+          async submitNudge() {
+            if (!this.nudgeEmail || !this.nudgeEmail.includes("@")) {
+              this.nudgeStatusKind = "err";
+              this.nudgeStatus = "Please enter a valid email address.";
+              return;
+            }
+            await this.mountNudgeTurnstile();
+            const slot = document.getElementById("cm-nudge-turnstile");
+            const token = PWT.getWidgetToken(slot);
+            if (this.nudgeSiteKey && !token) {
+              this.nudgeStatusKind = "err";
+              this.nudgeStatus = "Please complete the verification check first.";
+              return;
+            }
+            this.nudgeSending = true;
+            this.nudgeStatus = "";
+            try {
+              const res = await fetch("/api/waitlist", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  email: this.nudgeEmail,
+                  source: (this.cfg.courseSlug || "api-testing") + ":course-map",
+                  company_website: this.nudgeHp,
+                  turnstileToken: token,
+                }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                this.nudgeStatusKind = "err";
+                this.nudgeStatus = data.error || "Could not save email. Please retry.";
+                PWT.resetWidget(slot);
+                return;
+              }
+              PWT.markSubscribed();
+              this.nudgeEmail = "";
+              this.nudgeStatusKind = "ok";
+              this.nudgeStatus = "✓ Added to new-course alerts.";
+              this.tick++;
+            } catch {
+              this.nudgeStatusKind = "err";
+              this.nudgeStatus = "Network error. Please retry.";
+            } finally {
+              this.nudgeSending = false;
+            }
           },
           summary(t) {
             this.tick;

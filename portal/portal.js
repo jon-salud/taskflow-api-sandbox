@@ -44,6 +44,25 @@
     return turnstileState.scriptPromise;
   }
 
+  const ALERTS_KEY = "learn-jonsalud.alerts.v1";
+
+  function readAlerts() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ALERTS_KEY) || "{}");
+      return { subscribed: !!raw.subscribed, dismissed: !!raw.dismissed, ratedTracks: raw.ratedTracks || {} };
+    } catch {
+      return { subscribed: false, dismissed: false, ratedTracks: {} };
+    }
+  }
+
+  function markSubscribed() {
+    const cur = readAlerts();
+    cur.subscribed = true;
+    try {
+      localStorage.setItem(ALERTS_KEY, JSON.stringify(cur));
+    } catch {}
+  }
+
   const DEFAULT_FEATURES = {
     waitlistForm: true,
     workshopForm: false,
@@ -71,34 +90,25 @@
     });
 
     const formsSection = document.getElementById("forms-section");
-    const formsGrid = formsSection?.querySelector(".forms-grid");
-    const visibleForms = (activeFeatures.waitlistForm ? 1 : 0) + (activeFeatures.workshopForm ? 1 : 0);
-    if (formsSection) formsSection.hidden = visibleForms === 0;
-    if (formsGrid) formsGrid.classList.toggle("single", visibleForms === 1);
+    if (formsSection) formsSection.hidden = !activeFeatures.workshopForm;
   }
 
   applyFeatures(DEFAULT_FEATURES);
 
-  async function mountWidgets(siteKey, features) {
-    if (!siteKey) return;
-    turnstileState.siteKey = siteKey;
+  async function ensureWidget(slotId, action) {
+    if (!turnstileState.siteKey) return;
+    if (turnstileState.widgets.has(slotId)) return;
+    const el = document.getElementById(slotId);
+    if (!el) return;
     try {
       const ts = await loadTurnstileScript();
-      const slots = [
-        { id: "turnstile-waitlist", action: "waitlist", enabled: features.waitlistForm },
-        { id: "turnstile-workshop", action: "workshop", enabled: features.workshopForm },
-      ];
-      for (const slot of slots) {
-        if (!slot.enabled) continue;
-        const el = document.getElementById(slot.id);
-        if (!el || turnstileState.widgets.has(slot.id)) continue;
-        const widgetId = ts.render(el, {
-          sitekey: siteKey,
-          action: slot.action,
-          theme: html.dataset.theme === "dark" ? "dark" : "light",
-        });
-        turnstileState.widgets.set(slot.id, widgetId);
-      }
+      if (turnstileState.widgets.has(slotId)) return;
+      const widgetId = ts.render(el, {
+        sitekey: turnstileState.siteKey,
+        action,
+        theme: html.dataset.theme === "light" ? "light" : "dark",
+      });
+      turnstileState.widgets.set(slotId, widgetId);
     } catch {
       /* Turnstile load failure is surfaced if user submits */
     }
@@ -109,7 +119,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
         if (cfg?.features) applyFeatures(cfg.features);
-        if (cfg?.turnstileSiteKey) mountWidgets(cfg.turnstileSiteKey, activeFeatures);
+        if (cfg?.turnstileSiteKey) turnstileState.siteKey = cfg.turnstileSiteKey;
       })
       .catch(() => {});
   }
@@ -136,6 +146,13 @@
 
   const waitlistForm = document.getElementById("waitlist-form");
   const wlStatus = document.getElementById("wl-status");
+  if (readAlerts().subscribed) {
+    setStatus(wlStatus, "✓ You're on the new-course alert list.", "ok");
+  }
+  const mountWl = () => ensureWidget("turnstile-waitlist", "waitlist");
+  waitlistForm?.addEventListener("focusin", mountWl, { once: true });
+  waitlistForm?.addEventListener("click", mountWl, { once: true });
+
   waitlistForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!isHosted) {
@@ -150,6 +167,7 @@
       return;
     }
 
+    await mountWl();
     const token = getTurnstileToken("turnstile-waitlist");
     if (turnstileState.siteKey && !token) {
       setStatus(wlStatus, "Please complete the verification check first.", "err");
@@ -166,8 +184,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          role: String(fd.get("role") || ""),
-          interests: fd.getAll("interests").map(String),
+          source: "portal",
           company_website: String(fd.get("company_website") || ""),
           turnstileToken: token,
         }),
@@ -178,11 +195,12 @@
         resetTurnstile("turnstile-waitlist");
         return;
       }
+      markSubscribed();
       setStatus(
         wlStatus,
         data.alreadySubscribed
-          ? "You're already on the list — we updated your preferences."
-          : "You're on the list! We'll email you when Course #2 launches.",
+          ? "✓ You're already on the alert list."
+          : "✓ You're on the list — we'll email you when Course #2 drops.",
         "ok"
       );
       waitlistForm.reset();
@@ -196,6 +214,10 @@
 
   const workshopForm = document.getElementById("workshop-form");
   const wsStatus = document.getElementById("ws-status");
+  const mountWs = () => ensureWidget("turnstile-workshop", "workshop");
+  workshopForm?.addEventListener("focusin", mountWs, { once: true });
+  workshopForm?.addEventListener("click", mountWs, { once: true });
+
   workshopForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!isHosted) {
@@ -212,6 +234,7 @@
       return;
     }
 
+    await mountWs();
     const token = getTurnstileToken("turnstile-workshop");
     if (turnstileState.siteKey && !token) {
       setStatus(wsStatus, "Please complete the verification check first.", "err");

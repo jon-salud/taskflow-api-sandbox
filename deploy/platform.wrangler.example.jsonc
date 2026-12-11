@@ -63,6 +63,7 @@
         "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox",
         "FEATURE_WAITLIST_FORM": "true",
         "FEATURE_WORKSHOP_FORM": "false",
+        "FEATURE_COURSE_FEEDBACK": "true",
     },
     // Set secrets via:
     //   npx wrangler secret put TURNSTILE_SECRET_KEY --config deploy/platform.deploy.jsonc

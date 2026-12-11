@@ -145,7 +145,10 @@ flowchart LR
                       <div class="stat"><b x-text="checks"></b><span>checks passed</span></div>
                       <div class="stat"><b x-text="firstTry"></b><span>right first time</span></div>
                     </div>
-                    <a class="btn" href="../index.html">Back to course map</a>
+                    <div class="complete-actions">
+                      <a class="btn" href="../index.html">Back to course map</a>
+                      <button type="button" class="btn secondary" x-show="canRateTrack" @click="openRating()">Rate Track A</button>
+                    </div>
                   </div>
                 </template>
               </div>

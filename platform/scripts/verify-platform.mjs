@@ -93,6 +93,7 @@ await check("GET /api/config returns environment, features, and no-store", async
   assert.equal(typeof json.turnstileSiteKey, "string");
   assert.equal(typeof json.features?.waitlistForm, "boolean");
   assert.equal(typeof json.features?.workshopForm, "boolean");
+  assert.equal(typeof json.features?.courseFeedback, "boolean");
 });
 
 await check("Unknown /api/* routes return JSON 404 instead of falling through to assets", async () => {
@@ -333,6 +334,68 @@ await check("POST /api/workshop stores sanitized inquiry once under concurrency 
   // Retry exact same rejected payload: must still return 429 (must NOT poison dedup lock into fake 200)
   const retryRejected = await postJson("/api/workshop", rejectedBody);
   assert.equal(retryRejected.status, 429);
+});
+
+await check("POST /api/course-feedback validates rating, stores anonymous feedback once (201+200), optional notify_email, and rate limits (429)", async () => {
+  const rBad0 = await postJson("/api/course-feedback", { course: "api-testing", track: "A", rating: 0 });
+  assert.equal(rBad0.status, 400);
+  const rBad6 = await postJson("/api/course-feedback", { course: "api-testing", track: "A", rating: 6 });
+  assert.equal(rBad6.status, 400);
+
+  const ratingBody = {
+    course: "api-testing",
+    track: "A",
+    rating: 5,
+    feedback: `Great Track A labs ${RUN_ID}`,
+  };
+  const [r1, r2] = await Promise.all([
+    postJson("/api/course-feedback", ratingBody),
+    postJson("/api/course-feedback", ratingBody),
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort((a, b) => a - b), [200, 201]);
+
+  const rWithEmail = await postJson("/api/course-feedback", {
+    course: "api-testing",
+    track: "B",
+    rating: 4,
+    feedback: `Want Playwright UI next ${RUN_ID}`,
+    notify_email: `rated-${RUN_ID}@example.test`,
+  });
+  assert.equal(rWithEmail.status, 201);
+  const jWithEmail = await rWithEmail.json();
+  assert.equal(jWithEmail.subscribed, true);
+
+  const rHp = await postJson("/api/course-feedback", {
+    course: "api-testing",
+    track: "A",
+    rating: 5,
+    company_website: "spam",
+  });
+  assert.equal(rHp.status, 200);
+
+  const rSpam = await postJson("/api/course-feedback", {
+    course: "api-testing",
+    track: "A",
+    rating: 5,
+    feedback: "Продвижение сайта и раскрутка трафика быстро и недорого https://spam.example/seo",
+  });
+  assert.equal(rSpam.status, 200);
+
+  let hit429 = false;
+  for (let i = 0; i < 6; i++) {
+    const r = await postJson("/api/course-feedback", {
+      course: "api-testing",
+      track: "A",
+      rating: 4,
+      feedback: `Rate probe ${RUN_ID} #${i}`,
+    });
+    if (r.status === 429) {
+      hit429 = true;
+      break;
+    }
+    assert.equal(r.status, 201);
+  }
+  assert.ok(hit429, "Expected /api/course-feedback to return 429 after 5 requests");
 });
 
 console.log(`All ${passed} verification checks passed${posthogServer ? " (incl. PostHog forwarding)" : ""}.`);

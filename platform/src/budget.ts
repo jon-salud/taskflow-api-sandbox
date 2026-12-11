@@ -27,6 +27,8 @@ export const ROW_COST = {
   waitlistUpsert: 3,
   /** workshop_inquiries row + sqlite_sequence, plus dedup_locks row + autoindex. */
   workshopInsert: 4,
+  /** course_ratings row + idx_course_ratings_course_track_created + sqlite_sequence, plus dedup_locks row + autoindex. */
+  ratingInsert: 5,
 } as const;
 
 export interface BudgetConfig {

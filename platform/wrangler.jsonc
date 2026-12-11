@@ -51,6 +51,7 @@
     "POSTHOG_HOST": "https://eu.i.posthog.com",
     "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox",
     "FEATURE_WAITLIST_FORM": "true",
-    "FEATURE_WORKSHOP_FORM": "true"
+    "FEATURE_WORKSHOP_FORM": "true",
+    "FEATURE_COURSE_FEEDBACK": "true"
   }
 }

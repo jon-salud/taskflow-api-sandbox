@@ -102,6 +102,46 @@
               </p>
             </div>
           </template>
+          <template x-if="showRatingCard">
+            <section class="rating-card no-print" aria-labelledby="cert-rate-title">
+              <p class="eyebrow">// Course feedback</p>
+              <h2 id="cert-rate-title" x-text="'Rate Track ' + track + ' (' + trackName + ')'"></h2>
+
+              <template x-if="trackRated">
+                <p class="pwt-rate-subnote">✓ Thanks — your Track <span x-text="track"></span> feedback was recorded.</p>
+              </template>
+
+              <template x-if="!trackRated">
+                <form @submit.prevent="submitRating()" @focusin="mountCertTurnstile()" @click="mountCertTurnstile()" novalidate>
+                  <p class="sub">Help shape future modules — ratings are anonymous.</p>
+                  <span class="pwt-fb-label">How useful was this track?</span>
+                  <div class="pwt-rating-row" role="radiogroup" aria-label="Track rating">
+                    <template x-for="n in [1, 2, 3, 4, 5]" :key="n">
+                      <button type="button" class="pwt-rate-btn" :class="{ active: rateVal === n }" :aria-checked="String(rateVal === n)" role="radio" @click="rateVal = n" x-text="n"></button>
+                    </template>
+                  </div>
+                  <label class="pwt-fb-label" for="cert-rate-fb">What worked, or what features/trainings do you want next? <span class="muted">(optional)</span></label>
+                  <textarea id="cert-rate-fb" x-model="rateFeedback" maxlength="1500" data-clarity-mask="true" placeholder="What clicked? Any features or future trainings you'd like to see?"></textarea>
+
+                  <div class="pwt-rate-email-wrap" x-show="!alreadySubscribed && features.waitlistForm">
+                    <label class="pwt-fb-label" for="cert-rate-email">Get notified about new trainings <span class="muted">(optional)</span></label>
+                    <input id="cert-rate-email" type="email" x-model.trim="rateEmail" maxlength="254" autocomplete="email" placeholder="you@company.com" data-clarity-mask="true" />
+                  </div>
+                  <p class="pwt-rate-subnote" x-show="alreadySubscribed" style="margin-top: 12px">✓ Already subscribed to new-course alerts.</p>
+
+                  <div class="hp-field" aria-hidden="true">
+                    <label for="cert-rate-hp">Company website</label>
+                    <input id="cert-rate-hp" type="text" x-model="rateHp" tabindex="-1" autocomplete="off" />
+                  </div>
+                  <div id="cert-rate-turnstile" class="pwt-fb-turnstile"></div>
+                  <div class="pwt-fb-actions">
+                    <button class="btn" type="submit" :disabled="rateSending">Submit feedback</button>
+                  </div>
+                  <p class="pwt-fb-status" :class="rateStatusKind" x-show="rateStatus" x-text="rateStatus" role="status" aria-live="polite"></p>
+                </form>
+              </template>
+            </section>
+          </template>
         </div>
       </template>
     </main>
@@ -132,6 +172,94 @@
             issuedAt: saved.issuedAt ?? null,
             issued: !!saved.issuedAt,
             prError: "",
+            isHosted: PWT.isHostedRuntime(),
+            features: { waitlistForm: false, courseFeedback: false },
+            rateTick: 0,
+            rateVal: 0,
+            rateFeedback: "",
+            rateEmail: "",
+            rateHp: "",
+            rateStatus: "",
+            rateStatusKind: "",
+            rateSending: false,
+            rateSiteKey: "",
+            init() {
+              window.addEventListener("pwt-alerts", () => this.rateTick++);
+              PWT.getPlatformConfig().then((cfg) => {
+                if (cfg?.features) {
+                  this.features = {
+                    waitlistForm: !!cfg.features.waitlistForm,
+                    courseFeedback: !!cfg.features.courseFeedback,
+                  };
+                }
+                if (cfg?.turnstileSiteKey) this.rateSiteKey = cfg.turnstileSiteKey;
+                this.rateTick++;
+              });
+            },
+            get showRatingCard() {
+              this.rateTick;
+              return this.unlocked && this.isHosted && this.features.courseFeedback;
+            },
+            get trackRated() {
+              this.rateTick;
+              return PWT.isTrackRated(this.track);
+            },
+            get alreadySubscribed() {
+              this.rateTick;
+              return PWT.readAlertsState().subscribed;
+            },
+            async mountCertTurnstile() {
+              const slot = document.getElementById("cert-rate-turnstile");
+              const res = await PWT.mountTurnstileIn(slot, "course_feedback");
+              if (res.siteKey) this.rateSiteKey = res.siteKey;
+            },
+            async submitRating() {
+              if (!this.rateVal) {
+                this.rateStatusKind = "err";
+                this.rateStatus = "Please select a rating (1–5) first.";
+                return;
+              }
+              await this.mountCertTurnstile();
+              const slot = document.getElementById("cert-rate-turnstile");
+              const token = PWT.getWidgetToken(slot);
+              if (this.rateSiteKey && !token) {
+                this.rateStatusKind = "err";
+                this.rateStatus = "Please complete the verification check first.";
+                return;
+              }
+              this.rateSending = true;
+              this.rateStatus = "";
+              try {
+                const res = await fetch("/api/course-feedback", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    course: PWT.CFG.courseSlug || "api-testing",
+                    track: this.track,
+                    rating: this.rateVal,
+                    feedback: this.rateFeedback.trim(),
+                    notify_email: this.rateEmail,
+                    company_website: this.rateHp,
+                    turnstileToken: token,
+                  }),
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  this.rateStatusKind = "err";
+                  this.rateStatus = json.error || "Could not submit feedback. Please retry.";
+                  PWT.resetWidget(slot);
+                  return;
+                }
+                PWT.markTrackRated(this.track);
+                if (json.subscribed) PWT.markSubscribed();
+                this.rateTick++;
+              } catch {
+                this.rateStatusKind = "err";
+                this.rateStatus = "Network error. Please retry.";
+              } finally {
+                this.rateSending = false;
+              }
+            },
             get certId() {
               return this.issuedAt ? PWT.certificateId(this.name, this.track, this.issuedAt) : "";
             },

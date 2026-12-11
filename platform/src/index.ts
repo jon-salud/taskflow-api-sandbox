@@ -9,6 +9,7 @@ import {
   reserveMetric,
 } from "./budget";
 import {
+  insertCourseRatingDeduped,
   insertSlideFeedbackDeduped,
   insertWorkshopInquiryDeduped,
   pruneExpiredGuards,
@@ -38,7 +39,8 @@ const ALLOWED_COURSES = new Set(["api-testing"]);
 const ALLOWED_TAGS = new Set(["confusing", "bug", "suggestion"]);
 const ALLOWED_MODES = new Set(["self", "present"]);
 const MODULE_RE = /^[a-z0-9_-]{1,32}$/;
-const FORM_POST_PATHS = new Set(["/api/feedback", "/api/waitlist", "/api/workshop"]);
+const TRACK_RE = /^[A-Z0-9_-]{1,16}$/;
+const FORM_POST_PATHS = new Set(["/api/feedback", "/api/waitlist", "/api/workshop", "/api/course-feedback"]);
 
 function isFeatureEnabled(raw: string | undefined, defaultValue: boolean): boolean {
   if (raw === undefined || raw.trim() === "") return defaultValue;
@@ -49,6 +51,7 @@ function getFeatureFlags(env: AppEnv) {
   return {
     waitlistForm: isFeatureEnabled(env.FEATURE_WAITLIST_FORM, true),
     workshopForm: isFeatureEnabled(env.FEATURE_WORKSHOP_FORM, false),
+    courseFeedback: isFeatureEnabled(env.FEATURE_COURSE_FEEDBACK, true),
   };
 }
 
@@ -106,6 +109,9 @@ app.use("*", async (c, next) => {
     return c.json({ error: "Not found." }, 404);
   }
   if (isPost && c.req.path === "/api/workshop" && !features.workshopForm) {
+    return c.json({ error: "Not found." }, 404);
+  }
+  if (isPost && c.req.path === "/api/course-feedback" && !features.courseFeedback) {
     return c.json({ error: "Not found." }, 404);
   }
   const isTelemetry = isPost && c.req.path === "/api/telemetry";
@@ -376,6 +382,87 @@ app.post("/api/workshop", async (c) => {
     60,
   );
   return c.json({ ok: true }, deduplicated ? 200 : 201);
+});
+
+app.post("/api/course-feedback", async (c) => {
+  if (!checkOrigin(c.req.raw, c.env)) {
+    return c.json({ error: "Forbidden origin." }, 403);
+  }
+
+  const parsed = await readBoundedJson(c.req.raw, 4096);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error }, parsed.status);
+  }
+  const d = parsed.data;
+
+  if (isHoneypotFilled(d.company_website)) {
+    return c.json({ ok: true, subscribed: false }, 200);
+  }
+
+  const course = typeof d.course === "string" ? d.course.trim() : "";
+  const track = typeof d.track === "string" ? d.track.trim().toUpperCase() : "";
+  const rating = typeof d.rating === "number" && Number.isInteger(d.rating) ? d.rating : -1;
+  const feedback = sanitizeMultiline(d.feedback, 1500) || null;
+
+  if (feedback && isCyrillicSeoSpam(feedback)) {
+    return c.json({ ok: true, subscribed: false }, 200);
+  }
+
+  const clientIp = getClientIp(c.req.raw);
+  const ts = await verifyTurnstile({
+    token: d.turnstileToken,
+    expectedAction: "course_feedback",
+    clientIp,
+    env: c.env,
+  });
+  if (!ts.ok) {
+    return c.json({ error: ts.error }, ts.status);
+  }
+
+  if (!ALLOWED_COURSES.has(course) || !TRACK_RE.test(track) || rating < 1 || rating > 5) {
+    return c.json({ error: "Please choose a valid rating (1-5)." }, 400);
+  }
+
+  if (feedback && countUrls(feedback) > 4) {
+    return c.json({ error: "Please include at most 4 URLs in your feedback." }, 400);
+  }
+
+  const features = getFeatureFlags(c.env);
+  const rawNotifyEmail = typeof d.notify_email === "string" ? sanitizeSingleLine(d.notify_email, 254).toLowerCase() : "";
+  const notifyEmail = rawNotifyEmail && features.waitlistForm ? rawNotifyEmail : "";
+  if (rawNotifyEmail && features.waitlistForm && !isValidEmail(rawNotifyEmail)) {
+    return c.json({ error: "Please enter a valid email address or leave it blank." }, 400);
+  }
+
+  const ipHash = await hashClientIp(clientIp, c.env);
+  const rl = await checkAndIncrementRateLimit(c.env.DB, `rl:cr:${ipHash}`, 5, 900);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSec));
+    return c.json({ error: "Too many feedback submissions. Please wait a few minutes." }, 429);
+  }
+
+  const payloadRows = ROW_COST.ratingInsert + (notifyEmail ? ROW_COST.waitlistUpsert : 0);
+  const overBudget = await reserveForm(c, payloadRows);
+  if (overBudget) return overBudget;
+
+  const dedupKey = `cr:${ipHash}:${(await sha256Hex(`${course}|${track}|${rating}|${feedback || ""}`)).slice(0, 16)}`;
+  const { deduplicated } = await insertCourseRatingDeduped(
+    c.env.DB,
+    { course, track, rating, feedback },
+    dedupKey,
+    60,
+  );
+
+  if (notifyEmail) {
+    await upsertWaitlistSignup(c.env.DB, {
+      email: notifyEmail,
+      role: null,
+      interests: null,
+      source: `${course}:${track}:rating`,
+    });
+  }
+
+  return c.json({ ok: true, subscribed: Boolean(notifyEmail) }, deduplicated ? 200 : 201);
 });
 
 app.all("/api/*", (c) => c.json({ error: "Not found." }, 404));
