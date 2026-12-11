@@ -3,10 +3,31 @@
  * End-to-end verification for platform/ running locally on http://127.0.0.1:8788
  */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 
 const BASE = (process.env.PLATFORM_URL || "http://127.0.0.1:8788").replace(/\/$/, "");
 const ORIGIN = BASE;
 const RUN_ID = Date.now().toString(36);
+
+// Optional PostHog mock. Run `wrangler dev` with POSTHOG_HOST=http://127.0.0.1:<port>
+// and POSTHOG_API_KEY=phc_test (e.g. in .dev.vars), then set POSTHOG_MOCK_PORT=<port>.
+const POSTHOG_MOCK_PORT = Number(process.env.POSTHOG_MOCK_PORT || 0);
+const posthogBatches = [];
+let posthogServer = null;
+if (POSTHOG_MOCK_PORT) {
+  posthogServer = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      try {
+        posthogBatches.push({ path: req.url, body: JSON.parse(body) });
+      } catch {}
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: 1 }));
+    });
+  });
+  await new Promise((resolve) => posthogServer.listen(POSTHOG_MOCK_PORT, "127.0.0.1", resolve));
+}
 
 let passed = 0;
 async function check(name, fn) {
@@ -124,6 +145,58 @@ await check("POST /api/telemetry accepts valid JSON and text/plain beacon (202)"
     module: "a0",
   });
   assert.equal(r3.status, 202);
+});
+
+await check("POST /api/telemetry accepts a batch, drops invalid entries, rejects >20 events (400)", async () => {
+  const sid = `sess_${RUN_ID}_batch`;
+  const ok = await postJson("/api/telemetry", {
+    events: [
+      { session_id: sid, event_type: "slide_view", course: "api-testing", module: "a2", h: 1, v: 0, mode: "self", dwell_ms: 900, age_ms: 5000 },
+      { session_id: sid, event_type: "check_attempt", course: "api-testing", module: "a2", check_id: "a2-pairwise", passed: false, attempt: 2 },
+      { session_id: sid, event_type: "not_allowed", course: "api-testing", module: "a2" },
+    ],
+  });
+  assert.equal(ok.status, 202);
+  assert.equal((await ok.json()).accepted, 2);
+
+  const tooMany = await postJson("/api/telemetry", {
+    events: Array.from({ length: 21 }, () => ({
+      session_id: sid,
+      event_type: "slide_view",
+      course: "api-testing",
+      module: "a2",
+    })),
+  });
+  assert.equal(tooMany.status, 400);
+
+  if (posthogServer) {
+    const deadline = Date.now() + 5000;
+    let found = null;
+    while (!found && Date.now() < deadline) {
+      found = posthogBatches.find((b) => b.body?.batch?.some((e) => e.distinct_id === sid));
+      if (!found) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(found, "Expected the Worker to forward the batch to the PostHog mock");
+    assert.equal(found.path, "/batch/");
+    assert.equal(found.body.batch.length, 2);
+    const [slide, chk] = found.body.batch;
+    assert.equal(slide.event, "slide_view");
+    assert.equal(slide.properties.$process_person_profile, false);
+    assert.equal(slide.properties.$geoip_disable, true);
+    assert.equal(slide.properties.dwell_ms, 900);
+    assert.ok(Date.now() - Date.parse(slide.timestamp) >= 4000, "age_ms should back-date the event timestamp");
+    assert.equal(chk.properties.passed, false);
+    for (const ev of found.body.batch) {
+      assert.equal("$ip" in ev.properties, false);
+      assert.deepEqual(
+        Object.keys(ev.properties).filter((k) => !k.startsWith("$")).sort(),
+        Object.keys(ev.properties).filter((k) => !k.startsWith("$")).filter((k) =>
+          ["course", "module", "h", "v", "mode", "dwell_ms", "check_id", "passed", "attempt"].includes(k),
+        ).sort(),
+        "Only allow-listed properties may leave the Worker",
+      );
+    }
+  }
 });
 
 await check("POST /api/telemetry rejects invalid schema with 400", async () => {
@@ -260,4 +333,5 @@ await check("POST /api/workshop stores sanitized inquiry once under concurrency 
   assert.equal(retryRejected.status, 429);
 });
 
-console.log(`All ${passed} verification checks passed.`);
+console.log(`All ${passed} verification checks passed${posthogServer ? " (incl. PostHog forwarding)" : ""}.`);
+posthogServer?.close();

@@ -100,16 +100,18 @@ learn.jonsalud.net (Cloudflare Worker Edge Gate)
 | Zero backend code to maintain | **Ad-blocker blind spot:** ~30–50% of developers and QA engineers block `clarity.ms` | Pair Clarity with first-party beacon telemetry for accurate counts |
 | Visualizes UI confusion (e.g., missed `↓` cues or tab confusion) | **Privacy promise conflict:** `reflect()` boxes tell learners *"your answer stays in this browser only"* — session replay would capture typed text unless masked | Add `data-clarity-mask="true"` on every `<textarea>` and `<input>` inside checks, and disclose analytics in a brief privacy note |
 
-### Recommended Privacy-First Stack (`$0/month` on Cloudflare)
+### Recommended Privacy-First Stack (`$0/month`)
 
 1. **Cloudflare Web Analytics** (built into Cloudflare Pages, zero cookies): high-level pageviews and referrers.
-2. **First-Party Slide & Check Telemetry (`POST /api/telemetry` → Cloudflare Worker + D1, zero cookies, zero PII):**
+2. **First-Party Slide & Check Beacon → Worker → PostHog (`POST /api/telemetry`, zero cookies, zero PII):**
    - Generate a random ephemeral `session_uuid` per browser tab/visit in `sessionStorage` (no IP storage, no cross-site tracking).
-   - Send tiny `navigator.sendBeacon` payloads when running over `https:` (automatically skipped on `file://` so offline use stays 100% silent):
-     - `slide_view`: `{ course, module, h, v, mode, prev_dwell_ms }` on `slidechanged` / `visibilitychange`
+   - Queue events in the page and send them as `navigator.sendBeacon` batches (≤ 20 events; flushed at 10 events, after 15 s, or on hide/leave) when running over `https:` (automatically skipped on `file://` so offline use stays 100% silent):
+     - `slide_view`: `{ course, module, h, v, mode, dwell_ms }` on `slidechanged` / `visibilitychange`
      - `check_attempt`: `{ course, module, check_id, passed, attempt }` listening to existing `window` `pwt-check` events
      - `module_complete`: `{ course, module }`
-   - Gives exact **D1 SQL funnel queries**: drop-off by slide, median dwell time per slide, and highest-retry checks — immune to third-party script blockers.
+   - The Worker validates and allow-lists fields, throttles per IP via the Workers Rate Limiting binding, and forwards to **PostHog Cloud EU** (free `1M` events/month, excess dropped, never billed) as personless events (`$process_person_profile: false`, `$geoip_disable: true`). No third-party script runs in the decks, so ad blockers and CSP are unaffected.
+   - PostHog gives funnels (map → module → check → complete), drop-off by slide, and dwell-time insights without spending D1's `100k` rows-written/day, which stays reserved for forms (see the `daily_budget` soft caps in `README.md`).
+   - Fallback if data must stay on Cloudflare: swap the forwarder for **Workers Analytics Engine** (`100k` data points/day on Free, SQL API only).
 3. **Collapsed Feedback / Issue Trigger (in `.pwt-toolbar`, NOT bottom-floating):**
    - *Why toolbar instead of bottom-floating:* Reveal's bottom edge already holds the **progress bar**, **arrow controls**, and the **52px `"Explain more"` bar** in self-paced mode; placing a compact `? Feedback` pill in `.pwt-toolbar` guarantees zero overlap and keeps `audit.mjs` checks green at `720px` height.
    - *UX when clicked:* opens a lightweight drawer with 3 quick tags (*Confusing slide* · *Broken command / bug* · *Suggestion*) + optional short note + automatic context capture (`module`, `slide h.v`, `mode`, `os`, `lang`).

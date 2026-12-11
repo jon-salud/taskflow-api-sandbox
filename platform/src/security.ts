@@ -1,9 +1,28 @@
-export type AppEnv = Omit<Env, "ENVIRONMENT" | "IP_HASH_SALT" | "DAILY_REQUEST_LIMIT"> & {
+export type AppEnv = Omit<
+  Env,
+  | "ENVIRONMENT"
+  | "IP_HASH_SALT"
+  | "DAILY_REQUEST_LIMIT"
+  | "DAILY_D1_WRITE_LIMIT"
+  | "DAILY_TELEMETRY_LIMIT"
+  | "DAILY_FORM_LIMIT"
+  | "POSTHOG_HOST"
+  | "TELEMETRY_LIMITER"
+> & {
   ENVIRONMENT: string;
   TURNSTILE_SECRET_KEY?: string;
   IP_HASH_SALT?: string;
   LOCAL_TWIN_REPO_URL?: string;
   DAILY_REQUEST_LIMIT?: string;
+  DAILY_D1_WRITE_LIMIT?: string;
+  DAILY_TELEMETRY_LIMIT?: string;
+  DAILY_FORM_LIMIT?: string;
+  /** PostHog project API key (phc_...). Unset = telemetry is validated, metered, and dropped. */
+  POSTHOG_API_KEY?: string;
+  /** PostHog ingestion host, e.g. https://eu.i.posthog.com (or a local mock in dev). */
+  POSTHOG_HOST?: string;
+  /** Workers Rate Limiting binding (no D1 writes) for per-IP telemetry throttling. */
+  TELEMETRY_LIMITER?: RateLimit;
 };
 
 export function getClientIp(req: Request): string {
@@ -241,28 +260,4 @@ export async function checkAndIncrementRateLimit(
   return { allowed: count <= limit, count, retryAfterSec };
 }
 
-export async function checkAndIncrementDailyLimit(
-  db: D1Database,
-  metric: string,
-  limit: number,
-): Promise<{ allowed: boolean; count: number }> {
-  if (!Number.isFinite(limit) || limit <= 0) {
-    return { allowed: false, count: 0 };
-  }
-  const key = `${metric}:${todayUtc()}`;
-  const row = await db
-    .prepare(
-      `INSERT INTO daily_counters (counter_key, count)
-       VALUES (?1, 1)
-       ON CONFLICT(counter_key) DO UPDATE SET count = daily_counters.count + 1
-       WHERE daily_counters.count < ?2
-       RETURNING count`,
-    )
-    .bind(key, limit)
-    .first<{ count: number }>();
 
-  if (!row) {
-    return { allowed: false, count: limit };
-  }
-  return { allowed: true, count: row.count };
-}

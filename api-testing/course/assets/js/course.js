@@ -472,10 +472,15 @@
       enterSlide(deck.getIndices());
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") flushSlideDwell();
-      else if (document.visibilityState === "visible" && activeSlide?.flushed) enterSlide(deck.getIndices());
+      if (document.visibilityState === "hidden") {
+        flushSlideDwell();
+        flushTelemetry();
+      } else if (document.visibilityState === "visible" && activeSlide?.flushed) enterSlide(deck.getIndices());
     });
-    window.addEventListener("pagehide", flushSlideDwell);
+    window.addEventListener("pagehide", () => {
+      flushSlideDwell();
+      flushTelemetry();
+    });
     deck.on("slidechanged", () => renderMermaid(deck.getCurrentSlide()));
     window.addEventListener("pwt:prefs", () => renderMermaid(deck.getCurrentSlide()));
 
@@ -949,12 +954,45 @@
     }
   }
 
+  // Events are queued and sent as one beacon per batch so a learner paging
+  // through slides costs one Worker request per ~10 events, not one per slide.
+  const TELEMETRY_BATCH_MAX = 20; // server-side cap per request
+  const TELEMETRY_FLUSH_AT = 10;
+  const TELEMETRY_FLUSH_MS = 15_000;
+  const telemetryQueue = [];
+  let telemetryTimer = null;
+
+  function flushTelemetry() {
+    if (telemetryTimer) {
+      clearTimeout(telemetryTimer);
+      telemetryTimer = null;
+    }
+    if (!telemetryQueue.length || typeof navigator.sendBeacon !== "function") return;
+    const now = Date.now();
+    while (telemetryQueue.length) {
+      const events = telemetryQueue.splice(0, TELEMETRY_BATCH_MAX).map(({ queuedAt, ...ev }) => ({
+        ...ev,
+        age_ms: Math.min(600_000, Math.max(0, now - queuedAt)),
+      }));
+      try {
+        navigator.sendBeacon("/api/telemetry", new Blob([JSON.stringify({ events })], { type: "application/json" }));
+      } catch {}
+    }
+  }
+
   function sendTelemetry(payload) {
     if (!isHostedRuntime() || typeof navigator.sendBeacon !== "function") return;
-    try {
-      navigator.sendBeacon("/api/telemetry", new Blob([JSON.stringify(payload)], { type: "application/json" }));
-    } catch {}
+    telemetryQueue.push({ ...payload, queuedAt: Date.now() });
+    if (telemetryQueue.length >= TELEMETRY_FLUSH_AT) flushTelemetry();
+    else if (!telemetryTimer) telemetryTimer = setTimeout(flushTelemetry, TELEMETRY_FLUSH_MS);
   }
+
+  // Leaving or hiding the page always flushes. Deck pages enqueue the final
+  // slide dwell in their own listeners, which call flushTelemetry() afterwards.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushTelemetry();
+  });
+  window.addEventListener("pagehide", flushTelemetry);
 
   let fbBackdrop, fbDrawer, fbTurnstileWidgetId = null, fbTurnstileSiteKey = "", fbTurnstileLoaded = false;
   function getFeedbackContext() {

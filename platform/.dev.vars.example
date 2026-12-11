@@ -2,3 +2,7 @@
 # or set to Cloudflare's always-passes test secret:
 # TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 IP_HASH_SALT=local-dev-salt-change-in-prod
+# Optional: forward telemetry to a local PostHog mock (see README) or a real EU project.
+# Leave POSTHOG_API_KEY unset to validate + meter telemetry and then drop it.
+# POSTHOG_HOST=http://127.0.0.1:8799
+# POSTHOG_API_KEY=phc_test

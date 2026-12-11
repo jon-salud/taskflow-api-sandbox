@@ -1,14 +1,21 @@
 import { Hono, type Context } from "hono";
 import {
+  type BudgetResult,
+  type BudgetScope,
+  ROW_COST,
+  chargeRequest,
+  getBudgetConfig,
+  recordRowsWritten,
+  reserveMetric,
+} from "./budget";
+import {
   insertSlideFeedbackDeduped,
-  insertTelemetryEvent,
   insertWorkshopInquiryDeduped,
   pruneExpiredGuards,
   upsertWaitlistSignup,
 } from "./db";
 import {
   type AppEnv,
-  checkAndIncrementDailyLimit,
   checkAndIncrementRateLimit,
   checkOrigin,
   countUrls,
@@ -25,35 +32,17 @@ import {
   sha256Hex,
   verifyTurnstile,
 } from "./security";
+import { boundedInt, forwardToPostHog, parseTelemetryBody } from "./telemetry";
 
 const ALLOWED_COURSES = new Set(["api-testing"]);
-const ALLOWED_EVENT_TYPES = new Set([
-  "course_map_view",
-  "slide_view",
-  "check_attempt",
-  "module_complete",
-]);
 const ALLOWED_TAGS = new Set(["confusing", "bug", "suggestion"]);
 const ALLOWED_MODES = new Set(["self", "present"]);
-const SESSION_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const MODULE_RE = /^[a-z0-9_-]{1,32}$/;
+const FORM_POST_PATHS = new Set(["/api/feedback", "/api/waitlist", "/api/workshop"]);
 
 const app = new Hono<{ Bindings: AppEnv }>();
 
-function boundedInt(val: unknown, min: number, max: number): number | null {
-  if (val === undefined || val === null || val === "") return null;
-  if (typeof val !== "number" || !Number.isInteger(val)) return null;
-  if (val < min || val > max) return null;
-  return val;
-}
-
-function getDailyLimit(raw: string | undefined, fallback: number): number {
-  if (raw === undefined || raw === "") return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-}
-
-function dailyQuotaExceeded(c: Context<{ Bindings: AppEnv }>, scope: "api" | "telemetry" | "form"): Response {
+function dailyQuotaExceeded(c: Context<{ Bindings: AppEnv }>, scope: BudgetScope): Response {
   const retryAfterSeconds = secondsUntilMidnightUtc();
   const resetAtUtc = nextMidnightUtcIso();
   const localTwinRepoUrl =
@@ -70,16 +59,59 @@ function dailyQuotaExceeded(c: Context<{ Bindings: AppEnv }>, scope: "api" | "te
   );
 }
 
+/** Which soft cap a denied budget reservation should be reported against. */
+function denialScope(result: BudgetResult, routeScope: BudgetScope): BudgetScope {
+  if (result.allowed || result.reason === "requests") return "api";
+  return routeScope;
+}
+
+/** Reserves a form submission plus its D1 row cost; returns a 429 response when over budget. */
+async function reserveForm(c: Context<{ Bindings: AppEnv }>, payloadRows: number): Promise<Response | null> {
+  const cfg = getBudgetConfig(c.env);
+  const result = await reserveMetric(
+    c.env.DB,
+    "form_submissions",
+    1,
+    cfg.formLimit,
+    ROW_COST.budgetUpdate + payloadRows,
+    cfg.rowLimit,
+  );
+  return result.allowed ? null : dailyQuotaExceeded(c, "form");
+}
+
 app.onError((err, c) => {
   console.error(JSON.stringify({ level: "error", path: c.req.path, msg: String(err) }));
   return c.json({ error: "Internal server error." }, 500);
 });
 
+// Every Worker request is counted against the daily request cap, and reserves
+// the D1 rows it may write before it reaches the route (see budget.ts).
 app.use("*", async (c, next) => {
-  const dailyRequestLimit = getDailyLimit(c.env.DAILY_REQUEST_LIMIT, 85000);
-  const daily = await checkAndIncrementDailyLimit(c.env.DB, "api", dailyRequestLimit);
-  if (!daily.allowed) {
-    return dailyQuotaExceeded(c, "api");
+  const cfg = getBudgetConfig(c.env);
+  const isPost = c.req.method === "POST";
+  const isTelemetry = isPost && c.req.path === "/api/telemetry";
+  if (isTelemetry) {
+    if (!checkOrigin(c.req.raw, c.env)) {
+      return c.json({ error: "Forbidden origin." }, 403);
+    }
+    if (c.env.TELEMETRY_LIMITER) {
+      const ipHash = await hashClientIp(getClientIp(c.req.raw), c.env);
+      const { success } = await c.env.TELEMETRY_LIMITER.limit({ key: `tel:${ipHash}` });
+      if (!success) {
+        c.header("Retry-After", "60");
+        return c.json({ error: "Too many telemetry events." }, 429);
+      }
+    }
+  }
+  const isForm = isPost && FORM_POST_PATHS.has(c.req.path);
+  const routeScope: BudgetScope = isTelemetry ? "telemetry" : isForm ? "form" : "api";
+  // Forms also write a D1 rate-limit row; telemetry uses the Rate Limiting binding instead.
+  const rows = ROW_COST.budgetUpdate + (isForm ? ROW_COST.rateLimitUpsert : 0);
+  // Telemetry may not eat into the slice of the D1 budget held back for forms.
+  const ceiling = isTelemetry ? cfg.telemetryRowCeiling : cfg.rowLimit;
+  const result = await chargeRequest(c.env.DB, cfg, rows, ceiling);
+  if (!result.allowed) {
+    return dailyQuotaExceeded(c, denialScope(result, routeScope));
   }
   return next();
 });
@@ -98,73 +130,39 @@ app.get("/api/config", (c) => {
 });
 
 app.post("/api/telemetry", async (c) => {
-  if (!checkOrigin(c.req.raw, c.env)) {
-    return c.json({ error: "Forbidden origin." }, 403);
-  }
-
-  const parsed = await readBoundedJson(c.req.raw, 1024);
+  // Up to MAX_TELEMETRY_BATCH (20) compact events per beacon.
+  const parsed = await readBoundedJson(c.req.raw, 8192);
   if (!parsed.ok) {
     return c.json({ error: parsed.error }, parsed.status);
   }
-  const d = parsed.data;
-
-  const sessionId = typeof d.session_id === "string" ? d.session_id : "";
-  const eventType = typeof d.event_type === "string" ? d.event_type : "";
-  const course = typeof d.course === "string" ? d.course : "";
-  const moduleId = typeof d.module === "string" ? d.module : "";
-
-  if (
-    !SESSION_RE.test(sessionId) ||
-    !ALLOWED_EVENT_TYPES.has(eventType) ||
-    !ALLOWED_COURSES.has(course) ||
-    !MODULE_RE.test(moduleId)
-  ) {
-    return c.json({ error: "Invalid telemetry payload." }, 400);
+  const batch = parseTelemetryBody(parsed.data);
+  if (!batch.ok) {
+    return c.json({ error: batch.error }, 400);
   }
+  const { events } = batch;
 
-  const mode = typeof d.mode === "string" && ALLOWED_MODES.has(d.mode) ? d.mode : null;
-  const h = boundedInt(d.h, 0, 200);
-  const v = boundedInt(d.v, 0, 200);
-  const dwellMs = boundedInt(d.dwell_ms, 0, 3_600_000);
-  const attempt = boundedInt(d.attempt, 1, 100);
-  const checkId = d.check_id ? sanitizeSingleLine(d.check_id, 64) || null : null;
-  const passed =
-    typeof d.passed === "boolean"
-      ? d.passed
-        ? 1
-        : 0
-      : d.passed === 0 || d.passed === 1
-        ? d.passed
-        : null;
-
-  const ipHash = await hashClientIp(getClientIp(c.req.raw), c.env);
-  const rl = await checkAndIncrementRateLimit(c.env.DB, `rl:tel:${ipHash}`, 120, 60);
-  if (!rl.allowed) {
-    c.header("Retry-After", String(rl.retryAfterSec));
-    return c.json({ error: "Too many telemetry events." }, 429);
-  }
-
-  const dailyLimit = getDailyLimit(c.env.DAILY_TELEMETRY_LIMIT, 50000);
-  const daily = await checkAndIncrementDailyLimit(c.env.DB, "telemetry", dailyLimit);
-  if (!daily.allowed) {
+  // Daily event cap (PostHog free tier ≈ 1M events/month) + this statement's own D1 row.
+  const cfg = getBudgetConfig(c.env);
+  const reserved = await reserveMetric(
+    c.env.DB,
+    "telemetry_events",
+    events.length,
+    cfg.telemetryEventLimit,
+    ROW_COST.budgetUpdate,
+    cfg.telemetryRowCeiling,
+  );
+  if (!reserved.allowed) {
     return dailyQuotaExceeded(c, "telemetry");
   }
 
-  await insertTelemetryEvent(c.env.DB, {
-    sessionId,
-    eventType: eventType as "course_map_view" | "slide_view" | "check_attempt" | "module_complete",
-    course,
-    module: moduleId,
-    h,
-    v,
-    mode,
-    dwellMs,
-    checkId,
-    passed,
-    attempt,
-  });
+  // Telemetry is not stored in D1: forward to PostHog after responding.
+  if (c.env.POSTHOG_API_KEY) {
+    c.executionCtx.waitUntil(
+      forwardToPostHog(c.env.POSTHOG_HOST || "https://eu.i.posthog.com", c.env.POSTHOG_API_KEY, events),
+    );
+  }
 
-  return c.json({ ok: true }, 202);
+  return c.json({ ok: true, accepted: events.length }, 202);
 });
 
 app.post("/api/feedback", async (c) => {
@@ -216,11 +214,8 @@ app.post("/api/feedback", async (c) => {
     return c.json({ error: "Too many feedback submissions. Please wait a few minutes." }, 429);
   }
 
-  const dailyLimit = getDailyLimit(c.env.DAILY_FORM_LIMIT, 500);
-  const daily = await checkAndIncrementDailyLimit(c.env.DB, "form", dailyLimit);
-  if (!daily.allowed) {
-    return dailyQuotaExceeded(c, "form");
-  }
+  const overBudget = await reserveForm(c, ROW_COST.feedbackInsert);
+  if (overBudget) return overBudget;
 
   const dedupKey = `fb:${ipHash}:${(await sha256Hex(`${course}|${moduleId}|${tag}|${note}`)).slice(0, 16)}`;
   const { deduplicated } = await insertSlideFeedbackDeduped(
@@ -293,11 +288,8 @@ app.post("/api/waitlist", async (c) => {
     return c.json({ error: "Too many signup attempts. Please wait a few minutes." }, 429);
   }
 
-  const dailyLimit = getDailyLimit(c.env.DAILY_FORM_LIMIT, 500);
-  const daily = await checkAndIncrementDailyLimit(c.env.DB, "form", dailyLimit);
-  if (!daily.allowed) {
-    return dailyQuotaExceeded(c, "form");
-  }
+  const overBudget = await reserveForm(c, ROW_COST.waitlistUpsert);
+  if (overBudget) return overBudget;
 
   const result = await upsertWaitlistSignup(c.env.DB, { email, role, interests, source });
   return c.json({ ok: true, alreadySubscribed: result.alreadySubscribed }, result.alreadySubscribed ? 200 : 201);
@@ -353,11 +345,8 @@ app.post("/api/workshop", async (c) => {
     return c.json({ error: "Too many inquiries submitted. Please wait a few minutes." }, 429);
   }
 
-  const dailyLimit = getDailyLimit(c.env.DAILY_FORM_LIMIT, 500);
-  const daily = await checkAndIncrementDailyLimit(c.env.DB, "form", dailyLimit);
-  if (!daily.allowed) {
-    return dailyQuotaExceeded(c, "form");
-  }
+  const overBudget = await reserveForm(c, ROW_COST.workshopInsert);
+  if (overBudget) return overBudget;
 
   const dedupKey = `ws:${(await sha256Hex(`${email}|${message}`)).slice(0, 24)}`;
   const { deduplicated } = await insertWorkshopInquiryDeduped(
@@ -379,6 +368,12 @@ app.all("*", (c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(pruneExpiredGuards(env.DB));
+    ctx.waitUntil(
+      (async () => {
+        // Cleanup deletes also count as D1 rows written: charge them to today's budget.
+        const rowsWritten = await pruneExpiredGuards(env.DB);
+        await recordRowsWritten(env.DB, rowsWritten);
+      })(),
+    );
   },
 };

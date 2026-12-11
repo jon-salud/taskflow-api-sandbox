@@ -1,17 +1,3 @@
-export interface TelemetryInsert {
-  sessionId: string;
-  eventType: "course_map_view" | "slide_view" | "check_attempt" | "module_complete";
-  course: string;
-  module: string;
-  h: number | null;
-  v: number | null;
-  mode: string | null;
-  dwellMs: number | null;
-  checkId: string | null;
-  passed: number | null;
-  attempt: number | null;
-}
-
 export interface FeedbackInsert {
   course: string;
   module: string;
@@ -37,31 +23,6 @@ export interface WorkshopInsert {
   email: string;
   teamSize: string | null;
   message: string;
-}
-
-export async function insertTelemetryEvent(db: D1Database, ev: TelemetryInsert): Promise<void> {
-  const createdAt = new Date().toISOString();
-  await db
-    .prepare(
-      `INSERT INTO telemetry_events
-        (created_at, session_id, event_type, course, module, h, v, mode, dwell_ms, check_id, passed, attempt)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
-    )
-    .bind(
-      createdAt,
-      ev.sessionId,
-      ev.eventType,
-      ev.course,
-      ev.module,
-      ev.h,
-      ev.v,
-      ev.mode,
-      ev.dwellMs,
-      ev.checkId,
-      ev.passed,
-      ev.attempt,
-    )
-    .run();
 }
 
 function prepareDedupLockUpsert(db: D1Database, dedupKey: string, expiresAt: number, nowSec: number): D1PreparedStatement {
@@ -161,10 +122,14 @@ export async function insertWorkshopInquiryDeduped(
   return { deduplicated: (insertRes.meta.changes ?? 0) === 0 };
 }
 
-export async function pruneExpiredGuards(db: D1Database): Promise<void> {
+/** Deletes expired guard rows and old budget rows; returns D1 rows written. */
+export async function pruneExpiredGuards(db: D1Database): Promise<number> {
   const cutoffSec = Math.floor(Date.now() / 1000) - 48 * 3600;
-  await db.batch([
+  const budgetCutoffDay = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
+  const results = await db.batch([
     db.prepare(`DELETE FROM rate_limits WHERE expires_at < ?1`).bind(cutoffSec),
     db.prepare(`DELETE FROM dedup_locks WHERE expires_at < ?1`).bind(cutoffSec),
+    db.prepare(`DELETE FROM daily_budget WHERE day < ?1`).bind(budgetCutoffDay),
   ]);
+  return results.reduce((sum, r) => sum + (r.meta.rows_written ?? 0), 0);
 }

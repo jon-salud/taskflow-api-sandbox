@@ -17,7 +17,7 @@ training-library/
 ├── deploy/                      # Production Wrangler templates (gitignored *.deploy.jsonc)
 ├── portal/                      # learn.jonsalud.net/ landing page (waitlist & workshop forms)
 ├── platform/                    # Cloudflare Worker + Static Assets + D1 (/api/telemetry, /api/feedback, forms)
-│   ├── migrations/              # D1 SQLite schema (telemetry_events, slide_feedback, waitlist, workshops)
+│   ├── migrations/              # D1 SQLite schema (daily_budget, slide_feedback, waitlist, workshops)
 │   ├── scripts/                 # build-site.mjs (assembles dist/), verify-platform.mjs
 │   └── src/                     # Hono API, Turnstile/rate-limit security guards, D1 queries
 └── api-testing/
@@ -45,7 +45,7 @@ training-library/
 - **Open locally:** Open [api-testing/course/index.html](api-testing/course/index.html) directly in a browser (`file://`, no build step required).
   - Press **`M`** (or append `?mode=self`) to toggle Presenter vs. Self-Paced check-gated mode.
   - Press **`/`** on any page to search slides, endpoints, and glossary terms.
-- **Host on `learn.jonsalud.net` (`$0/month`):** `platform/` assembles `portal/` (`/`), `api-testing/course/` (`/api-testing/`), and a Cloudflare Worker + D1 backend (`POST /api/telemetry`, `POST /api/feedback`, `POST /api/waitlist`, `POST /api/workshop`).
+- **Host on `learn.jonsalud.net` (`$0/month`):** `platform/` assembles `portal/` (`/`), `api-testing/course/` (`/api-testing/`), and a Cloudflare Worker + D1 backend (`POST /api/telemetry` → PostHog, `POST /api/feedback`, `POST /api/waitlist`, `POST /api/workshop`).
 
 ## Running & Verifying the Platform (`learn.jonsalud.net` Local Stack)
 
@@ -66,6 +66,28 @@ npm run verify
 ```
 
 Production templates for both Workers live in `deploy/` (`deploy/sandbox.wrangler.example.jsonc` and `deploy/platform.wrangler.example.jsonc`) so `api-testing/sandbox/wrangler.jsonc` stays clean for public `git subtree` pushes.
+
+To also verify PostHog forwarding locally, run the dev server against a mock and let the verify script host it:
+
+```bash
+cd platform
+npx wrangler dev --port 8788 --var POSTHOG_HOST:http://127.0.0.1:8799 --var POSTHOG_API_KEY:phc_test
+# second terminal
+POSTHOG_MOCK_PORT=8799 npm run verify
+```
+
+### Platform soft caps & telemetry (`$0/month`)
+
+D1 Free allows `100,000` **rows written**/day, and every index entry counts as an extra row. The Worker therefore meters all soft caps on one `daily_budget` row per UTC day (`platform/src/budget.ts`), reserving each request's worst-case row cost atomically *before* writing, so learners always get the polite `429` + `Retry-After` before D1's hard stop:
+
+| Var | Default | Meaning |
+|---|---|---|
+| `DAILY_REQUEST_LIMIT` | `85000` | Worker requests/day (Workers Free hard limit is `100k`) |
+| `DAILY_D1_WRITE_LIMIT` | `80000` | D1 rows written/day, headroom kept for the cleanup cron and migrations |
+| `DAILY_TELEMETRY_LIMIT` | `30000` | Telemetry events/day (≈ PostHog's free `1M`/month) |
+| `DAILY_FORM_LIMIT` | `500` | Feedback + waitlist + workshop submissions/day |
+
+Telemetry is **not stored in D1**: the course batches up to 20 events per beacon, the Worker validates them, throttles per IP with the Workers Rate Limiting binding (no D1 writes), and forwards allow-listed, personless fields to PostHog (`POSTHOG_API_KEY` secret, `POSTHOG_HOST` = EU region). Telemetry can never use the last `5,000` rows of the D1 budget, which stay reserved for forms. When `ROW_COST` estimates in `budget.ts` change (new tables/indexes), update them alongside the migration.
 
 ## Running, Mirroring & Deploying the TaskFlow Sandbox
 
