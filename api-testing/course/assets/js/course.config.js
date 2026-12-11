@@ -2,6 +2,8 @@
    COURSE CONFIG: TaskFlow API Testing Course
    ========================================================================== */
 window.COURSE_CONFIG = {
+  courseSlug: "api-testing",
+  feedbackFallbackRepo: "https://github.com/jon-salud/taskflow-api-sandbox",
   title: "API Testing: Concepts, Manual, Automated & Tools",
   eyebrow: "Open Training Library · TaskFlow Sandbox",
   heading: "Test REST APIs with confidence",

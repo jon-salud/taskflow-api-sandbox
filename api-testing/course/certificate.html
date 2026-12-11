@@ -44,14 +44,14 @@
             <p class="muted">Three details and you're done. Your certificate links to your reviewed capstone, which is the evidence behind it.</p>
 
             <label for="f-name">Full name <span class="hint">as you'd like it printed</span></label>
-            <input id="f-name" x-model.trim="name" required autocomplete="name" maxlength="60" />
+            <input id="f-name" data-clarity-mask="true" x-model.trim="name" required autocomplete="name" maxlength="60" />
 
             <label for="f-pr"><span x-text="ev.label"></span> <span class="hint"><span x-text="ev.hint"></span><template x-if="capstone"><span> (<span x-text="capstone.code"></span> · <span x-text="capstone.title"></span>)</span></template></span></label>
-            <input id="f-pr" x-model.trim="pr" required :type="ev.type === 'url' ? 'url' : 'text'" :inputmode="ev.type === 'url' ? 'url' : 'text'" :placeholder="ev.placeholder" maxlength="300" />
+            <input id="f-pr" data-clarity-mask="true" x-model.trim="pr" required :type="ev.type === 'url' ? 'url' : 'text'" :inputmode="ev.type === 'url' ? 'url' : 'text'" :placeholder="ev.placeholder" maxlength="300" />
             <p class="err" x-show="prError" x-text="prError"></p>
 
             <label for="f-rev"><span x-text="ev.reviewerLabel"></span> <span class="hint" x-text="ev.reviewerHint"></span></label>
-            <input id="f-rev" x-model.trim="reviewer" required maxlength="60" />
+            <input id="f-rev" data-clarity-mask="true" x-model.trim="reviewer" required maxlength="60" />
 
             <div class="actions">
               <button class="btn" type="submit">Create certificate</button>

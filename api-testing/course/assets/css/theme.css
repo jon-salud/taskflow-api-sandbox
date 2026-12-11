@@ -138,6 +138,52 @@ kbd {
   border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; cursor: pointer;
 }
 .toggle[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+.pwt-toolbar .feedback-btn {
+  font: inherit; font-size: 13px; line-height: 1.2; display: inline-flex; gap: 6px; align-items: center;
+  cursor: pointer; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-muted); white-space: nowrap; flex-shrink: 0;
+}
+.pwt-toolbar .feedback-btn:hover { border-color: var(--brand); color: var(--heading); }
+
+/* Slide feedback drawer (triggered from .pwt-toolbar, never bottom-edge) */
+.pwt-fb-backdrop { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 35%); }
+.pwt-fb-drawer {
+  position: fixed; top: var(--toolbar-h); right: 0; bottom: 0; width: min(390px, 100vw); z-index: 61;
+  background: var(--bg); color: var(--text); border-left: 1px solid var(--border); box-shadow: var(--shadow);
+  padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 15px;
+}
+.pwt-fb-drawer[hidden], .pwt-fb-backdrop[hidden] { display: none; }
+.pwt-fb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pwt-fb-head h2 { margin: 0; font-size: 1.2em; color: var(--heading); }
+.pwt-fb-close {
+  font: inherit; font-size: 20px; line-height: 1; width: 32px; height: 32px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--heading); cursor: pointer;
+}
+.pwt-fb-ctx {
+  margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+  font-size: 13px; color: var(--text-muted); font-family: var(--mono);
+}
+.pwt-fb-tags { border: 0; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pwt-fb-tags legend { font-weight: 700; color: var(--heading); margin-bottom: 6px; font-size: 14px; }
+.pwt-fb-tags label {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 14px;
+}
+.pwt-fb-tags input { accent-color: var(--brand); }
+.pwt-fb-label { display: block; font-weight: 700; color: var(--heading); font-size: 14px; margin-bottom: 6px; }
+.pwt-fb-drawer textarea {
+  width: 100%; min-height: 110px; font: inherit; font-size: 14px; padding: 9px 11px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--heading); resize: vertical;
+}
+.pwt-fb-drawer textarea:focus-visible { border-color: var(--brand); outline: 2px solid var(--brand); outline-offset: 0; }
+.pwt-fb-turnstile { margin: 10px 0; }
+.pwt-fb-actions { margin-top: 10px; display: flex; gap: 10px; }
+.pwt-fb-status { margin: 10px 0 0; font-size: 13px; font-weight: 600; min-height: 1.2em; }
+.pwt-fb-status.ok { color: var(--ok); }
+.pwt-fb-status.err { color: var(--bad); }
+.hp-field {
+  position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none;
+}
 
 /* ---------- Reveal stage ---------- */
 .pwt-stage { position: fixed; inset: var(--toolbar-h) 0 0 0; }

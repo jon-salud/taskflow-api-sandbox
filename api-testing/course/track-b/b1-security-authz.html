@@ -251,7 +251,7 @@ test("globex task check", async ({ request }) => {
             <div class="check" data-check="b1-own-words" x-data="reflect(15)">
               <span class="badge" x-text="badge"></span>
               <p class="q">In your own words, explain why testing <code>200 OK</code> as Alice and <code>401</code> with no token still fails to catch a BOLA bug.</p>
-              <textarea x-model="text" aria-label="Your explanation of why 200 and 401 tests miss BOLA"></textarea>
+              <textarea data-clarity-mask="true" x-model="text" aria-label="Your explanation of why 200 and 401 tests miss BOLA"></textarea>
               <div class="reflect-row">
                 <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
                 <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>

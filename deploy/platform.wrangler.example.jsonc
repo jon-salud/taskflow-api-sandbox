@@ -1,0 +1,58 @@
+// Copy to deploy/platform.deploy.jsonc (gitignored) and fill in your real D1 database_id
+// and Turnstile site key before deploying.
+// Build & deploy from repo root:
+//   npm --prefix platform run build:site
+//   npx wrangler deploy --config deploy/platform.deploy.jsonc
+{
+    "$schema": "../platform/node_modules/wrangler/config-schema.json",
+    "name": "learn-jonsalud",
+    "main": "../platform/src/index.ts",
+    "compatibility_date": "2026-04-01",
+    "compatibility_flags": ["nodejs_compat"],
+    "routes": [
+        {
+            "pattern": "learn.jonsalud.net",
+            "custom_domain": true,
+        },
+    ],
+    "assets": {
+        "directory": "../platform/dist",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*"],
+    },
+    "observability": {
+        "enabled": true,
+        "logs": {
+            "enabled": true,
+            "head_sampling_rate": 1,
+        },
+        "traces": {
+            "enabled": true,
+            "head_sampling_rate": 0.05,
+        },
+    },
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "learn-jonsalud-db",
+            "database_id": "REPLACE_WITH_REAL_D1_DATABASE_ID",
+            "migrations_dir": "../platform/migrations",
+        },
+    ],
+    "triggers": {
+        "crons": ["0 3 * * *"],
+    },
+    "vars": {
+        "ENVIRONMENT": "production",
+        "ALLOWED_ORIGINS": "https://learn.jonsalud.net",
+        "TURNSTILE_SITE_KEY": "REPLACE_WITH_TURNSTILE_SITE_KEY",
+        "TURNSTILE_HOSTNAMES": "learn.jonsalud.net",
+        "DAILY_REQUEST_LIMIT": "85000",
+        "DAILY_TELEMETRY_LIMIT": "50000",
+        "DAILY_FORM_LIMIT": "500",
+        "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox",
+    },
+    // Set secrets via:
+    //   npx wrangler secret put TURNSTILE_SECRET_KEY --config deploy/platform.deploy.jsonc
+    //   npx wrangler secret put IP_HASH_SALT --config deploy/platform.deploy.jsonc
+}

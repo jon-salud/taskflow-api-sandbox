@@ -195,7 +195,7 @@ curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
               <span class="badge" x-text="badge"></span>
               <p class="q">Which HTTP request header makes retrying <code>POST /api/v1/tasks</code> safe so TaskFlow replays the original <code>201</code> response instead of creating duplicate tasks?</p>
               <form class="blank-line" @submit.prevent="submit()">
-                -H "<input x-model="value" aria-label="HTTP header for safe POST retries" autocomplete="off" spellcheck="false" :disabled="passed" />: exp-create-1"
+                -H "<input data-clarity-mask="true" x-model="value" aria-label="HTTP header for safe POST retries" autocomplete="off" spellcheck="false" :disabled="passed" />: exp-create-1"
                 <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
               </form>
               <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> Sending the same <code>Idempotency-Key</code> inside your session replays the stored <code>201</code> task cleanly.</p>
@@ -229,7 +229,7 @@ curl.exe -i -X POST http://127.0.0.1:8787/api/v1/tasks `
             <div class="check" data-check="a3-repro" x-data="reflect(15)">
               <span class="badge" x-text="badge"></span>
               <p class="q">TaskFlow returns <code>503 UPSTREAM_FLAKY</code> on odd requests when <code>X-Bug-Mode: flaky-503</code> is sent to <code>GET /api/v1/tasks</code>. Write a short reproducible bug report (include endpoint, headers, and expected vs. actual).</p>
-              <textarea x-model="text" aria-label="Your reproducible API bug report"></textarea>
+              <textarea data-clarity-mask="true" x-model="text" aria-label="Your reproducible API bug report"></textarea>
               <div class="reflect-row">
                 <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
                 <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>

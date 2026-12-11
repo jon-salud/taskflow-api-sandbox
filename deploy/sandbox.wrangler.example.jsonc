@@ -1,0 +1,48 @@
+// Copy to deploy/sandbox.deploy.jsonc (gitignored) and fill in your real D1 database_id
+// from `npx wrangler d1 create api-testing-sandbox-db` before deploying.
+// Deploy from repo root:
+//   npx wrangler deploy --config deploy/sandbox.deploy.jsonc
+{
+  "$schema": "../api-testing/sandbox/node_modules/wrangler/config-schema.json",
+  "name": "api-testing-sandbox",
+  "main": "../api-testing/sandbox/src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "api-sandbox.jonsalud.net",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "api-testing-sandbox-db",
+      "database_id": "REPLACE_WITH_REAL_D1_DATABASE_ID",
+      "migrations_dir": "../api-testing/sandbox/migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "SANDBOX_ENV": "sandbox",
+    "SESSION_TTL_HOURS": "24",
+    "MAX_BODY_BYTES": "16384",
+    "DAILY_REQUEST_LIMIT": "85000",
+    "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox"
+  }
+  // Set secret via:
+  //   npx wrangler secret put SANDBOX_SIGNING_SECRET --config deploy/sandbox.deploy.jsonc
+}

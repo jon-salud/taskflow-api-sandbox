@@ -107,9 +107,9 @@ flowchart LR
                 <span class="badge" x-text="badge"></span>
                 <p class="q">Before you mark A5 complete:</p>
                 <ul class="tick-list">
-                  <li><label><input type="checkbox" @change="tick()" /> <span>Every definition-of-done point is true</span></label></li>
-                  <li><label><input type="checkbox" @change="tick()" /> <span>I proved at least one check fails on bad input or bug mode</span></label></li>
-                  <li><label><input type="checkbox" @change="tick()" /> <span>I checked my artifact against the rubric</span></label></li>
+                  <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span>Every definition-of-done point is true</span></label></li>
+                  <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span>I proved at least one check fails on bad input or bug mode</span></label></li>
+                  <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span>I checked my artifact against the rubric</span></label></li>
                 </ul>
                 <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Ready.</strong> Mark A5 complete on the next slide to unlock your Track A completion summary.</p>
               </div>

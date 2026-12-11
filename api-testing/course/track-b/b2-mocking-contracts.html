@@ -195,7 +195,7 @@ for task in body["items"]:
               <span class="badge" x-text="badge"></span>
               <p class="q">Which <code>X-Bug-Mode</code> header value simulates a breaking contract change in TaskFlow (renaming <code>priority</code> to <code>urgency</code> and stringifying <code>total</code>)?</p>
               <form class="blank-line" @submit.prevent="submit()">
-                headers["X-Bug-Mode"] = "<input x-model="value" aria-label="X-Bug-Mode header value for contract drift" autocomplete="off" spellcheck="false" :disabled="passed" />"
+                headers["X-Bug-Mode"] = "<input data-clarity-mask="true" x-model="value" aria-label="X-Bug-Mode header value for contract drift" autocomplete="off" spellcheck="false" :disabled="passed" />"
                 <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
               </form>
               <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>schema-drift</code> lets you prove your contract tests actually go red when fields or types break.</p>

@@ -244,7 +244,7 @@ flowchart LR
             <div class="check" data-check="b3-own-words" x-data="reflect(15)">
               <span class="badge" x-text="badge"></span>
               <p class="q">A CI run fails on <code>GET /api/v1/tasks</code>. How do you tell a real product regression apart from a transient flake like <code>X-Bug-Mode: flaky-503</code> without blindly re-running CI?</p>
-              <textarea x-model="text" aria-label="Your triage approach for bug vs transient flake"></textarea>
+              <textarea data-clarity-mask="true" x-model="text" aria-label="Your triage approach for bug vs transient flake"></textarea>
               <div class="reflect-row">
                 <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
                 <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>

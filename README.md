@@ -14,6 +14,12 @@ Private source-of-truth repository for open-access, self-paced technical courses
 training-library/
 ├── README.md
 ├── ROADMAP.md                   # Multi-course architecture, monetization & analytics plan
+├── deploy/                      # Production Wrangler templates (gitignored *.deploy.jsonc)
+├── portal/                      # learn.jonsalud.net/ landing page (waitlist & workshop forms)
+├── platform/                    # Cloudflare Worker + Static Assets + D1 (/api/telemetry, /api/feedback, forms)
+│   ├── migrations/              # D1 SQLite schema (telemetry_events, slide_feedback, waitlist, workshops)
+│   ├── scripts/                 # build-site.mjs (assembles dist/), verify-platform.mjs
+│   └── src/                     # Hono API, Turnstile/rate-limit security guards, D1 queries
 └── api-testing/
     ├── PLAN.md                  # Risk-tiered training architecture & Build Handoff
     ├── topics.json              # Deterministic routing input for route_topic.py
@@ -39,7 +45,27 @@ training-library/
 - **Open locally:** Open [api-testing/course/index.html](api-testing/course/index.html) directly in a browser (`file://`, no build step required).
   - Press **`M`** (or append `?mode=self`) to toggle Presenter vs. Self-Paced check-gated mode.
   - Press **`/`** on any page to search slides, endpoints, and glossary terms.
-- **Host statically (`$0/month`):** Deploy `api-testing/course/` directly to **Cloudflare Pages** or **Workers Static Assets** (for example, `training.jonsalud.net`).
+- **Host on `learn.jonsalud.net` (`$0/month`):** `platform/` assembles `portal/` (`/`), `api-testing/course/` (`/api-testing/`), and a Cloudflare Worker + D1 backend (`POST /api/telemetry`, `POST /api/feedback`, `POST /api/waitlist`, `POST /api/workshop`).
+
+## Running & Verifying the Platform (`learn.jonsalud.net` Local Stack)
+
+```bash
+cd platform
+cp .dev.vars.example .dev.vars
+npm ci
+npm run build:site
+npm run db:migrate:local
+npm run dev
+```
+
+In a second terminal, run all platform API & static asset checks against `http://127.0.0.1:8788`:
+
+```bash
+cd platform
+npm run verify
+```
+
+Production templates for both Workers live in `deploy/` (`deploy/sandbox.wrangler.example.jsonc` and `deploy/platform.wrangler.example.jsonc`) so `api-testing/sandbox/wrangler.jsonc` stays clean for public `git subtree` pushes.
 
 ## Running, Mirroring & Deploying the TaskFlow Sandbox
 
@@ -48,7 +74,7 @@ training-library/
 ```bash
 cd api-testing/sandbox
 cp .dev.vars.example .dev.vars
-npm install
+npm ci
 npm run types
 npx wrangler d1 migrations apply DB --local -y
 npm run dev

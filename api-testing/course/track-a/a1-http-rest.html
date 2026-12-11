@@ -221,7 +221,7 @@ assert res.json()["task"]["priority"] == "high"
               <span class="badge" x-text="badge"></span>
               <p class="q">When <code>POST /api/v1/tasks</code> creates a brand-new task, what HTTP status code should your test assert?</p>
               <form class="blank-line" @submit.prevent="submit()">
-                expect(res.status()).toBe(<input x-model="value" aria-label="HTTP status code for Created" autocomplete="off" spellcheck="false" :disabled="passed" />);
+                expect(res.status()).toBe(<input data-clarity-mask="true" x-model="value" aria-label="HTTP status code for Created" autocomplete="off" spellcheck="false" :disabled="passed" />);
                 <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
               </form>
               <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>201 Created</code> signals a new resource was stored (and pairs with a <code>Location</code> header).</p>
@@ -310,7 +310,7 @@ assert res.json()["task"]["priority"] == "high"
             <div class="check" data-check="a1-own-words" x-data="reflect(15)">
               <span class="badge" x-text="badge"></span>
               <p class="q">In two or three sentences, explain the difference between <code>401 Unauthorized</code> and <code>403 Forbidden</code> using TaskFlow's <code>tsk_globex_1</code> example.</p>
-              <textarea x-model="text" aria-label="Your explanation of 401 vs 403"></textarea>
+              <textarea data-clarity-mask="true" x-model="text" aria-label="Your explanation of 401 vs 403"></textarea>
               <div class="reflect-row">
                 <button class="btn" @click="submit()" x-text="passed ? 'Save changes' : 'Compare with a model answer'"></button>
                 <span class="muted" x-show="!passed" x-text="words + ' / ' + min + ' words'"></span>

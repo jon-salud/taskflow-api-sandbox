@@ -124,7 +124,20 @@
     });
   }
   applyPrefs();
-  document.addEventListener("DOMContentLoaded", applyPrefs);
+  document.addEventListener("DOMContentLoaded", () => {
+    applyPrefs();
+    document.querySelectorAll(".check textarea, .check input").forEach((el) => {
+      el.setAttribute("data-clarity-mask", "true");
+    });
+    if (document.body?.getAttribute("x-data")?.includes("courseMap")) {
+      sendTelemetry({
+        session_id: getTelemetrySessionId(),
+        event_type: "course_map_view",
+        course: CFG.courseSlug || "api-testing",
+        module: "index",
+      });
+    }
+  });
 
   function setPref(k, v) {
     state.prefs[k] = v;
@@ -205,6 +218,7 @@
       ${BROWSE ? '<span class="pill browse-pill" title="Opened from search: checks are optional and your Continue position is unchanged">Browsing</span>' : ""}
       <div class="spacer"></div>
       ${window.CourseSearch ? '<button class="search-btn" type="button" title="Search the course" aria-label="Search the course (shortcut /)">⌕ Search <kbd>/</kbd></button>' : ""}
+      <button class="feedback-btn" type="button" title="Report a confusing slide or bug" aria-label="Send slide feedback">? Feedback</button>
       <div class="toggles" role="group" aria-label="Display options">
         <button class="toggle" type="button" data-pref="mode:self" title="Self-paced: show explanations under each slide. Shortcut: M">Self-paced</button>
         ${CFG.decoder ? `<button class="toggle" type="button" data-pref="ts" title="Show the ${esc(CFG.decoder.title.replace(/^\S+\s/, ""))} notes">${esc(CFG.decoder.toggle)}</button>` : ""}
@@ -212,6 +226,7 @@
       </div>`;
     if (existingBack) bar.querySelector(".browse-pill")?.after(existingBack);
     bar.querySelector(".search-btn")?.addEventListener("click", () => window.CourseSearch.open());
+    bar.querySelector(".feedback-btn")?.addEventListener("click", () => openFeedbackDrawer());
     bar.querySelectorAll("[data-pref]").forEach((b) =>
       b.addEventListener("click", () => {
         const [k, v] = b.dataset.pref.split(":");
@@ -397,6 +412,31 @@
 
     // Self-paced mode: you must pass a slide's checks before moving FORWARD.
     let guard = false;
+    let activeSlide = null;
+    function enterSlide(indices) {
+      activeSlide = {
+        h: indices?.h ?? 0,
+        v: indices?.v ?? 0,
+        enteredAt: Date.now(),
+        flushed: false,
+      };
+    }
+    function flushSlideDwell() {
+      if (!activeSlide || activeSlide.flushed || !moduleId) return;
+      activeSlide.flushed = true;
+      const dwellMs = Math.min(3_600_000, Math.max(0, Date.now() - activeSlide.enteredAt));
+      sendTelemetry({
+        session_id: getTelemetrySessionId(),
+        event_type: "slide_view",
+        course: CFG.courseSlug || "api-testing",
+        module: moduleId,
+        h: activeSlide.h,
+        v: activeSlide.v,
+        mode: state.prefs.mode,
+        dwell_ms: dwellMs,
+      });
+    }
+
     deck.on("ready", (e) => showExplain(e.currentSlide));
     deck.on("slidechanged", (e) => showExplain(e.currentSlide));
     deck.on("ready", () => setTimeout(updateScrollCue, 300));
@@ -423,13 +463,45 @@
         }
       }
       updatePos();
+      flushSlideDwell();
+      enterSlide(deck.getIndices());
     });
     deck.on("ready", () => {
       updatePos();
       renderMermaid(deck.getCurrentSlide());
+      enterSlide(deck.getIndices());
     });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushSlideDwell();
+      else if (document.visibilityState === "visible" && activeSlide?.flushed) enterSlide(deck.getIndices());
+    });
+    window.addEventListener("pagehide", flushSlideDwell);
     deck.on("slidechanged", () => renderMermaid(deck.getCurrentSlide()));
     window.addEventListener("pwt:prefs", () => renderMermaid(deck.getCurrentSlide()));
+
+    if (moduleId) {
+      window.addEventListener("pwt-check", (e) => {
+        if (e.detail?.checkId) {
+          sendTelemetry({
+            session_id: getTelemetrySessionId(),
+            event_type: "check_attempt",
+            course: CFG.courseSlug || "api-testing",
+            module: moduleId,
+            check_id: String(e.detail.checkId),
+            passed: !!e.detail.passed,
+            attempt: Number(e.detail.attempt) || 1,
+          });
+        }
+        if (e.detail?.completed) {
+          sendTelemetry({
+            session_id: getTelemetrySessionId(),
+            event_type: "module_complete",
+            course: CFG.courseSlug || "api-testing",
+            module: String(e.detail.completed),
+          });
+        }
+      });
+    }
 
     deck.initialize();
     window.pwtDeck = deck;
@@ -528,7 +600,7 @@
     c.attempts++;
     if (correct) c.passed = true;
     save();
-    window.dispatchEvent(new CustomEvent("pwt-check", { detail: { checkId, passed: c.passed } }));
+    window.dispatchEvent(new CustomEvent("pwt-check", { detail: { checkId, passed: c.passed, attempt: c.attempts } }));
     return c;
   }
   const currentModule = () => document.querySelector(".pwt-toolbar[data-module]")?.dataset.module ?? "misc";
@@ -853,6 +925,238 @@
       h = Math.floor(h / alphabet.length);
     }
     return `${CFG.certPrefix}-${TRACKS[track].short}-${isoDate.slice(0, 4)}-${s}`;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * First-party cookie-free telemetry + collapsed .pwt-toolbar feedback
+   * ------------------------------------------------------------------ */
+  const isHostedRuntime = () =>
+    location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost";
+
+  function getTelemetrySessionId() {
+    try {
+      let sid = sessionStorage.getItem("pwt-sid");
+      if (!sid) {
+        sid =
+          typeof crypto?.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `s_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+        sessionStorage.setItem("pwt-sid", sid);
+      }
+      return sid;
+    } catch {
+      return `s_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    }
+  }
+
+  function sendTelemetry(payload) {
+    if (!isHostedRuntime() || typeof navigator.sendBeacon !== "function") return;
+    try {
+      navigator.sendBeacon("/api/telemetry", new Blob([JSON.stringify(payload)], { type: "application/json" }));
+    } catch {}
+  }
+
+  let fbBackdrop, fbDrawer, fbTurnstileWidgetId = null, fbTurnstileSiteKey = "", fbTurnstileLoaded = false;
+  function getFeedbackContext() {
+    const modId = currentModule();
+    const indices = window.pwtDeck?.getIndices?.() ?? { h: 0, v: 0 };
+    const langChoice = state.prefs.tabs?.lang || "";
+    return {
+      course: CFG.courseSlug || "api-testing",
+      module: modId,
+      code: currentModuleCode(),
+      h: indices.h ?? 0,
+      v: indices.v ?? 0,
+      mode: state.prefs.mode || "self",
+      os: state.prefs.os || "mac",
+      lang: langChoice,
+      pageUrl: location.pathname + location.hash,
+    };
+  }
+
+  function ensureFeedbackTurnstile() {
+    if (!isHostedRuntime() || fbTurnstileLoaded) return;
+    fbTurnstileLoaded = true;
+    fetch("/api/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (!cfg?.turnstileSiteKey) return;
+        fbTurnstileSiteKey = cfg.turnstileSiteKey;
+        const mount = () => {
+          const slot = fbDrawer?.querySelector("#pwt-fb-turnstile");
+          if (!slot || !window.turnstile || fbTurnstileWidgetId !== null) return;
+          fbTurnstileWidgetId = window.turnstile.render(slot, {
+            sitekey: fbTurnstileSiteKey,
+            action: "feedback",
+            theme: state.prefs.theme === "dark" ? "dark" : "light",
+          });
+        };
+        if (window.turnstile) return mount();
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.async = true;
+        s.defer = true;
+        s.onload = mount;
+        document.head.appendChild(s);
+      })
+      .catch(() => {});
+  }
+
+  function closeFeedbackDrawer() {
+    if (fbBackdrop) fbBackdrop.hidden = true;
+    if (fbDrawer) fbDrawer.hidden = true;
+    document.querySelector(".pwt-toolbar .feedback-btn")?.focus();
+  }
+
+  function openFeedbackDrawer() {
+    if (!fbDrawer) {
+      fbBackdrop = document.createElement("div");
+      fbBackdrop.className = "pwt-fb-backdrop";
+      fbBackdrop.hidden = true;
+      fbBackdrop.addEventListener("click", closeFeedbackDrawer);
+
+      fbDrawer = document.createElement("aside");
+      fbDrawer.className = "pwt-fb-drawer";
+      fbDrawer.setAttribute("role", "dialog");
+      fbDrawer.setAttribute("aria-modal", "true");
+      fbDrawer.setAttribute("aria-labelledby", "pwt-fb-title");
+      fbDrawer.hidden = true;
+      fbDrawer.innerHTML = `
+        <div class="pwt-fb-head">
+          <h2 id="pwt-fb-title">Slide feedback</h2>
+          <button type="button" class="pwt-fb-close" aria-label="Close feedback drawer">×</button>
+        </div>
+        <p class="pwt-fb-ctx" id="pwt-fb-ctx"></p>
+        <form id="pwt-fb-form" novalidate>
+          <fieldset class="pwt-fb-tags">
+            <legend>What kind of feedback?</legend>
+            <label><input type="radio" name="tag" value="confusing" checked /> <span>Confusing slide</span></label>
+            <label><input type="radio" name="tag" value="bug" /> <span>Broken command / bug</span></label>
+            <label><input type="radio" name="tag" value="suggestion" /> <span>Suggestion</span></label>
+          </fieldset>
+          <label class="pwt-fb-label" for="pwt-fb-note">Details <span class="muted">(optional)</span></label>
+          <textarea id="pwt-fb-note" name="note" maxlength="1000" data-clarity-mask="true"
+            placeholder="What tripped you up or failed? Include command/OS details if helpful."></textarea>
+          <div class="hp-field" aria-hidden="true">
+            <label for="pwt-fb-hp">Company website</label>
+            <input id="pwt-fb-hp" name="company_website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div id="pwt-fb-turnstile" class="pwt-fb-turnstile"></div>
+          <div class="pwt-fb-actions">
+            <button class="btn" type="submit" id="pwt-fb-submit">Send feedback</button>
+          </div>
+          <p class="pwt-fb-status" id="pwt-fb-status" role="status" aria-live="polite"></p>
+        </form>
+      `;
+
+      fbDrawer.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeFeedbackDrawer();
+          return;
+        }
+        e.stopPropagation();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && fbDrawer && !fbDrawer.hidden) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeFeedbackDrawer();
+        }
+      }, true);
+      fbDrawer.querySelector(".pwt-fb-close").addEventListener("click", closeFeedbackDrawer);
+
+      const form = fbDrawer.querySelector("#pwt-fb-form");
+      const statusEl = fbDrawer.querySelector("#pwt-fb-status");
+      const submitBtn = fbDrawer.querySelector("#pwt-fb-submit");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const ctx = getFeedbackContext();
+        const fd = new FormData(form);
+        const tag = String(fd.get("tag") || "confusing");
+        const note = String(fd.get("note") || "").trim();
+        const hp = String(fd.get("company_website") || "");
+
+        if (!isHostedRuntime()) {
+          const baseRepo = (CFG.feedbackFallbackRepo || "https://github.com/jon-salud/taskflow-api-sandbox").replace(/\/$/, "");
+          const title = encodeURIComponent(`[${ctx.code} Slide ${ctx.h + 1}${ctx.v ? "." + ctx.v : ""}] ${tag}`);
+          const body = encodeURIComponent(
+            `Context: ${ctx.course} · ${ctx.code} · slide ${ctx.h + 1}${ctx.v ? "." + ctx.v : ""} · ${ctx.mode} · ${ctx.os}${ctx.lang ? " · " + ctx.lang : ""}\nTag: ${tag}\n\n${note || "(no additional notes)"}`
+          );
+          const issueUrl = `${baseRepo}/issues/new?title=${title}&body=${body}`;
+          window.open(issueUrl, "_blank", "noopener,noreferrer");
+          statusEl.className = "pwt-fb-status ok";
+          statusEl.innerHTML = `Offline mode: <a href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">open pre-filled GitHub issue ↗</a>`;
+          return;
+        }
+
+        const token = fbTurnstileSiteKey && fbTurnstileWidgetId !== null && window.turnstile
+          ? window.turnstile.getResponse(fbTurnstileWidgetId) || ""
+          : "";
+        if (fbTurnstileSiteKey && !token) {
+          statusEl.className = "pwt-fb-status err";
+          statusEl.textContent = "Please complete the verification check first.";
+          return;
+        }
+
+        submitBtn.disabled = true;
+        statusEl.className = "pwt-fb-status";
+        statusEl.textContent = "Sending…";
+
+        try {
+          const res = await fetch("/api/feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              course: ctx.course,
+              module: ctx.module,
+              slide_h: ctx.h,
+              slide_v: ctx.v,
+              tag,
+              note,
+              mode: ctx.mode,
+              os: ctx.os,
+              lang: ctx.lang,
+              page_url: ctx.pageUrl,
+              company_website: hp,
+              turnstileToken: token,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            statusEl.className = "pwt-fb-status err";
+            statusEl.textContent = json.error || "Could not submit feedback. Please retry.";
+            if (fbTurnstileWidgetId !== null && window.turnstile) window.turnstile.reset(fbTurnstileWidgetId);
+            return;
+          }
+          statusEl.className = "pwt-fb-status ok";
+          statusEl.textContent = "Thanks — feedback recorded for this slide.";
+          form.querySelector("#pwt-fb-note").value = "";
+          if (fbTurnstileWidgetId !== null && window.turnstile) window.turnstile.reset(fbTurnstileWidgetId);
+        } catch {
+          statusEl.className = "pwt-fb-status err";
+          statusEl.textContent = "Network error. Your note is still here — please retry.";
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      document.body.append(fbBackdrop, fbDrawer);
+    }
+
+    const ctx = getFeedbackContext();
+    const ctxEl = fbDrawer.querySelector("#pwt-fb-ctx");
+    ctxEl.textContent = `${ctx.code} · Slide ${ctx.h + 1}${ctx.v ? "." + ctx.v : ""} · ${ctx.mode} · ${ctx.os}${ctx.lang ? " · " + ctx.lang : ""}`;
+    const statusEl = fbDrawer.querySelector("#pwt-fb-status");
+    statusEl.textContent = "";
+    statusEl.className = "pwt-fb-status";
+    fbDrawer.querySelector("#pwt-fb-submit").textContent = isHostedRuntime() ? "Send feedback" : "Open GitHub issue ↗";
+
+    fbBackdrop.hidden = false;
+    fbDrawer.hidden = false;
+    ensureFeedbackTurnstile();
+    fbDrawer.querySelector("#pwt-fb-note").focus();
   }
 
   window.PWT = {

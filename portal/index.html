@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open Training Library · learn.jonsalud.net</title>
+    <meta
+      name="description"
+      content="Open-access, hands-on engineering & QA courses with interactive checks, real sandboxes, and reproducible labs."
+    />
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="portal.css" />
+    <script>
+      try {
+        const t = localStorage.getItem("learn-portal.theme");
+        if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches)) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch {}
+    </script>
+    <script defer src="portal.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">
+        <img class="logo" src="logo.svg" alt="" />
+        <span>Open Training Library</span>
+      </a>
+      <div class="spacer"></div>
+      <nav aria-label="Primary">
+        <a href="#courses">Courses</a>
+        <a href="#waitlist">Updates</a>
+        <a href="#workshop">Team Workshops</a>
+      </nav>
+      <button class="toggle" id="theme-toggle" type="button" aria-pressed="false">Dark</button>
+    </header>
+
+    <main class="site-main">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">learn.jonsalud.net · Practical QA &amp; Engineering</p>
+          <h1>Interactive courses built around real sandboxes</h1>
+          <p class="lede">
+            Self-paced HTML decks with inline checks, realistic bug-mode sandboxes, and dual-stack labs
+            (TypeScript &amp; Python) — free, zero ads, and offline-friendly.
+          </p>
+          <div class="hero-actions">
+            <a class="btn" href="/api-testing/">Start Course #1: API Testing</a>
+            <a class="btn secondary" href="#workshop">Book a live team workshop</a>
+          </div>
+        </div>
+        <aside class="hero-highlights" aria-label="How these courses work">
+          <h2>Built for engineers who ship</h2>
+          <ul>
+            <li><strong>Self-paced &amp; Presenter modes:</strong> press <code>M</code> to toggle gated checks or presenter view.</li>
+            <li><strong>Real failure modes:</strong> prove your tests catch <code>X-Bug-Mode</code> regressions, not just green happy paths.</li>
+            <li><strong>Zero-clutter learning:</strong> no display ads, no sign-up walls on Track A, and local-only reflection notes.</li>
+          </ul>
+        </aside>
+      </section>
+
+      <section class="section" id="courses">
+        <div class="section-head">
+          <h2>Courses</h2>
+          <p>Start with API Testing today, or join the waitlist for upcoming tracks.</p>
+        </div>
+        <div class="course-grid">
+          <article class="course-card live">
+            <div class="badge-row">
+              <span class="badge brand">Live · Free</span>
+              <span class="badge">11 modules · 5 labs</span>
+            </div>
+            <h3>API Testing: Concepts, Manual, Automated &amp; Tools</h3>
+            <p>
+              HTTP fundamentals, contract design, manual exploration, dual-track automation (Playwright TS &amp; pytest),
+              authz/BOLA safety, and CI release gates — wired to the TaskFlow sandbox.
+            </p>
+            <div class="course-actions">
+              <a class="btn" href="/api-testing/">Open course map</a>
+              <a
+                class="text-link"
+                href="https://github.com/jon-salud/taskflow-api-sandbox"
+                target="_blank"
+                rel="noopener noreferrer"
+              >Sandbox repo ↗</a>
+            </div>
+          </article>
+
+          <article class="course-card soon">
+            <div class="badge-row">
+              <span class="badge">Coming soon</span>
+              <span class="badge">Course #2</span>
+            </div>
+            <h3>Playwright UI &amp; Flake-Free E2E Testing</h3>
+            <p>
+              Locator resilience, network isolation, auth state reuse, visual regression discipline, and debugging
+              real-world timing races in CI.
+            </p>
+            <div class="course-actions">
+              <a class="btn secondary" href="#waitlist">Notify me when it drops</a>
+            </div>
+          </article>
+
+          <article class="course-card soon">
+            <div class="badge-row">
+              <span class="badge">Planned</span>
+              <span class="badge">Course #3</span>
+            </div>
+            <h3>CI/CD Quality Gates &amp; Release Readiness</h3>
+            <p>
+              Designing non-bypassable PR checks, test pyramid economics, synthetic data seeding, and release risk
+              sign-off rubrics for engineering teams.
+            </p>
+            <div class="course-actions">
+              <a class="btn secondary" href="#waitlist">Join updates list</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="forms-grid">
+          <article class="form-card" id="waitlist">
+            <p class="eyebrow">Stay in the loop</p>
+            <h3>Notify me when Course #2 drops</h3>
+            <p class="sub">Low-volume release announcements only — never shared, never spammed.</p>
+
+            <form id="waitlist-form" novalidate>
+              <div class="field">
+                <label for="wl-email">Email address</label>
+                <input
+                  id="wl-email"
+                  name="email"
+                  type="email"
+                  required
+                  maxlength="254"
+                  autocomplete="email"
+                  placeholder="you@company.com"
+                  data-clarity-mask="true"
+                />
+              </div>
+
+              <div class="field">
+                <label for="wl-role">Primary role (optional)</label>
+                <select id="wl-role" name="role">
+                  <option value="">Select a role…</option>
+                  <option value="qa-sdet">QA Engineer / SDET</option>
+                  <option value="backend-fullstack">Backend / Full-Stack Engineer</option>
+                  <option value="eng-lead">Engineering / QA Lead</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+
+              <fieldset class="field check-row">
+                <legend>Interested in (optional)</legend>
+                <label>
+                  <input type="checkbox" name="interests" value="playwright-ui" />
+                  <span>Playwright UI Testing</span>
+                </label>
+                <label>
+                  <input type="checkbox" name="interests" value="cicd-gates" />
+                  <span>CI/CD Quality Gates</span>
+                </label>
+              </fieldset>
+
+              <div class="hp-field" aria-hidden="true">
+                <label for="wl-company-site">Company website</label>
+                <input id="wl-company-site" name="company_website" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+
+              <div class="turnstile-slot" id="turnstile-waitlist"></div>
+
+              <button class="btn" type="submit" data-submit>Notify me</button>
+              <p class="form-status" id="wl-status" role="status" aria-live="polite"></p>
+            </form>
+          </article>
+
+          <article class="form-card" id="workshop">
+            <p class="eyebrow">For engineering &amp; QA teams</p>
+            <h3>Book a live team workshop</h3>
+            <p class="sub">
+              Half-day or full-day hands-on sessions using the TaskFlow sandbox, tailored to your stack and CI pipeline.
+            </p>
+
+            <form id="workshop-form" novalidate>
+              <div class="field">
+                <label for="ws-name">Your name</label>
+                <input
+                  id="ws-name"
+                  name="name"
+                  type="text"
+                  required
+                  maxlength="120"
+                  autocomplete="name"
+                  placeholder="Alex Rivera"
+                  data-clarity-mask="true"
+                />
+              </div>
+
+              <div class="field">
+                <label for="ws-email">Work email</label>
+                <input
+                  id="ws-email"
+                  name="email"
+                  type="email"
+                  required
+                  maxlength="254"
+                  autocomplete="email"
+                  placeholder="alex@company.com"
+                  data-clarity-mask="true"
+                />
+              </div>
+
+              <div class="field">
+                <label for="ws-size">Team size</label>
+                <select id="ws-size" name="team_size">
+                  <option value="<10">&lt; 10 engineers</option>
+                  <option value="10-25">10–25 engineers</option>
+                  <option value="25-50">25–50 engineers</option>
+                  <option value="50+">50+ engineers</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="ws-msg">Topics, stack &amp; goals</label>
+                <textarea
+                  id="ws-msg"
+                  name="message"
+                  required
+                  maxlength="1500"
+                  placeholder="e.g. TypeScript + GitHub Actions, 15 engineers, focusing on contract testing and BOLA/authz checks…"
+                  data-clarity-mask="true"
+                ></textarea>
+              </div>
+
+              <div class="hp-field" aria-hidden="true">
+                <label for="ws-company-site">Company website</label>
+                <input id="ws-company-site" name="company_website" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+
+              <div class="turnstile-slot" id="turnstile-workshop"></div>
+
+              <button class="btn" type="submit" data-submit>Send workshop inquiry</button>
+              <p class="form-status" id="ws-status" role="status" aria-live="polite"></p>
+            </form>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <strong>Privacy &amp; Analytics:</strong>
+      <span class="privacy-note">
+        This site uses zero display ads and zero tracking cookies. Hosted course slides send anonymous, tab-scoped
+        completion and dwell beacons (no IP storage); reflection notes typed inside exercises stay in your browser only.
+      </span>
+    </footer>
+  </body>
+</html>

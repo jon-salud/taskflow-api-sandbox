@@ -170,7 +170,7 @@ stateDiagram-v2
               <span class="badge" x-text="badge"></span>
               <p class="q">Task <code>tsk_acme_1</code> is currently <code>done</code>. You send <code>PATCH /api/v1/tasks/tsk_acme_1</code> with <code>{"status":"in_progress"}</code>. What HTTP status code does TaskFlow return?</p>
               <form class="blank-line" @submit.prevent="submit()">
-                expect(patchRes.status()).toBe(<input x-model="value" aria-label="HTTP status code for invalid state transition" autocomplete="off" spellcheck="false" :disabled="passed" />);
+                expect(patchRes.status()).toBe(<input data-clarity-mask="true" x-model="value" aria-label="HTTP status code for invalid state transition" autocomplete="off" spellcheck="false" :disabled="passed" />);
                 <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
               </form>
               <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> <code>422 Unprocessable Entity</code> (<code>INVALID_STATE_TRANSITION</code>) signals valid JSON that violates the workflow rule.</p>

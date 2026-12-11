@@ -259,7 +259,7 @@ assert bad_move.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
               <span class="badge" x-text="badge"></span>
               <p class="q">Which header should each test generate uniquely so parallel suites never collide in TaskFlow's D1 database?</p>
               <form class="blank-line" @submit.prevent="submit()">
-                headers: { Authorization: `Bearer ${token}`, "<input x-model="value" aria-label="Session isolation header name" autocomplete="off" spellcheck="false" :disabled="passed" />": sid }
+                headers: { Authorization: `Bearer ${token}`, "<input data-clarity-mask="true" x-model="value" aria-label="Session isolation header name" autocomplete="off" spellcheck="false" :disabled="passed" />": sid }
                 <button class="btn" style="margin-left: 8px" :disabled="passed">Check</button>
               </form>
               <p class="feedback right" role="status" aria-live="polite" x-show="result === 'right'"><strong>Right.</strong> Passing a unique <code>X-Session-Id</code> per test gives every run its own D1 partition.</p>

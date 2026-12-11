@@ -285,11 +285,11 @@ npm run verify
               <span class="badge" x-text="badge"></span>
               <p class="q">Tick each sanity check once you've seen it succeed (<a href="../labs/a0-sandbox-sanity.md">full lab brief</a>):</p>
               <ul class="tick-list">
-                <li><label><input type="checkbox" @change="tick()" /> <span><code>GET /health</code> returns <code>200 ok</code> and <code>/docs</code> loads</span></label></li>
-                <li><label><input type="checkbox" @change="tick()" /> <span>Unauthenticated <code>GET /api/v1/tasks</code> returns <code>401 UNAUTHORIZED</code></span></label></li>
-                <li><label><input type="checkbox" @change="tick()" /> <span>Repeated <code>POST /api/v1/tasks</code> with <code>Idempotency-Key</code> returns the same ID</span></label></li>
-                <li><label><input type="checkbox" @change="tick()" /> <span><code>GET /api/v1/tasks/tsk_globex_1</code> returns <code>403</code> normally and <code>200</code> with <code>X-Bug-Mode: bola-bypass</code></span></label></li>
-                <li><label><input type="checkbox" @change="tick()" /> <span><code>npm run verify</code> passes all <code>13/13</code> checks</span></label></li>
+                <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span><code>GET /health</code> returns <code>200 ok</code> and <code>/docs</code> loads</span></label></li>
+                <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span>Unauthenticated <code>GET /api/v1/tasks</code> returns <code>401 UNAUTHORIZED</code></span></label></li>
+                <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span>Repeated <code>POST /api/v1/tasks</code> with <code>Idempotency-Key</code> returns the same ID</span></label></li>
+                <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span><code>GET /api/v1/tasks/tsk_globex_1</code> returns <code>403</code> normally and <code>200</code> with <code>X-Bug-Mode: bola-bypass</code></span></label></li>
+                <li><label><input type="checkbox" data-clarity-mask="true" @change="tick()" /> <span><code>npm run verify</code> passes all <code>13/13</code> checks</span></label></li>
               </ul>
               <p class="feedback right" role="status" aria-live="polite" x-show="passed"><strong>Sanity test complete.</strong> A0 is done — move on to A1 · HTTP, REST &amp; API Fundamentals.</p>
               <p class="small muted" x-show="!passed" x-text="left + ' to go. Stuck? Press ↓ on Slides 3–4 or open labs/a0-sandbox-sanity.md.'"></p>

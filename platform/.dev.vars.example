@@ -1,0 +1,4 @@
+# Leave TURNSTILE_SECRET_KEY unset locally to bypass Siteverify during local dev,
+# or set to Cloudflare's always-passes test secret:
+# TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+IP_HASH_SALT=local-dev-salt-change-in-prod
