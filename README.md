@@ -29,7 +29,8 @@ When this directory is published as a public GitHub template repository:
 
 1. Click **Use this template** (or open the repo) → **Code → Codespaces → Create codespace on main**.
 2. Wait ~1 minute while `.devcontainer/devcontainer.json` installs Node 24 LTS + Python 3.12, copies `.dev.vars`, installs packages, generates Wrangler types, and applies the local D1 migration automatically.
-3. Run `npm run dev` in Terminal 1 (Codespaces forwards port `8787` automatically so `/docs` opens in your browser), then run `curl`, `npm run verify`, Playwright, or `pytest` in Terminal 2.
+3. Run `npm run dev` in Terminal 1, then run `curl`, `npm run verify`, Playwright, or `pytest` against `http://127.0.0.1:8787` in Terminal 2.
+4. **URLs in Codespaces:** Inside the Codespace terminal, always use `http://127.0.0.1:8787`. In your browser, open `/docs` from the **Ports** tab (`https://<codespace>-8787.app.github.dev/docs`). If calling from desktop Postman/Bruno outside the browser, right-click port `8787` in **Ports** → **Port Visibility → Public**.
 
 ## Synthetic Demo Accounts
 
