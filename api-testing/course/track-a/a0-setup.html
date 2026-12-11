@@ -48,7 +48,7 @@
               <tr><th>Piece</th><th>Why you need it</th><th>Proof it works</th></tr>
               <tr><td>TaskFlow Sandbox</td><td>Local Twin (<code>127.0.0.1:8787</code>), Codespaces, or hosted Cloudflare URL (<code>85k</code> req/day soft cap)</td><td><code>GET /health</code> returns <code>200 ok</code> &amp; <code>/docs</code> loads</td></tr>
               <tr><td><code>curl</code> / <code>curl.exe</code></td><td>Fast raw HTTP sanity checks from your terminal</td><td><code>curl -i .../api/v1/tasks</code> returns <code>401</code></td></tr>
-              <tr><td>Node.js 20+</td><td>Runs Wrangler Local Twin and the 13-check verifier</td><td><code>npm run verify</code> prints <code>13/13</code> passed</td></tr>
+              <tr><td>Node.js 22.19+ (or 24 LTS)</td><td>Runs Wrangler Local Twin and the 13-check verifier</td><td><code>npm run verify</code> prints <code>13/13</code> passed</td></tr>
               <tr><td>Bruno / Postman <em>(optional)</em></td><td>Visual exploratory client for Module A3</td><td>Imports <code>/openapi.json</code> cleanly</td></tr>
             </table>
             <div class="callout tip"><p>No local Node setup? Open <a href="https://github.com/jon-salud/taskflow-api-sandbox">jon-salud/taskflow-api-sandbox</a> → <strong>Code → Codespaces</strong> for an instant browser environment. Any hosted URL returning <code>429</code> has hit the daily free cap and links back to this repo.</p></div>

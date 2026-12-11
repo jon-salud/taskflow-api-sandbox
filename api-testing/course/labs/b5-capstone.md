@@ -14,7 +14,7 @@ Build and ship one scoped Practitioner PR on your own fork that runs automated A
 ## Before you start
 
 - You've finished Modules B1–B4 (or have equivalent experience with API authz, OpenAPI contracts, HTTP mocking, and GitHub Actions).
-- Node.js 20+ and `npm` installed (plus Python 3.11+ with `pytest` and `httpx` if you choose the Python track).
+- Node.js 22.19+ and `npm` installed (plus Python 3.11+ with `pytest` and `httpx` if you choose the Python track).
 - Confirm the TaskFlow Local Twin runs from your template/fork of `https://github.com/jon-salud/taskflow-api-sandbox` (or in GitHub Codespaces):
 
   ```sh
@@ -139,7 +139,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

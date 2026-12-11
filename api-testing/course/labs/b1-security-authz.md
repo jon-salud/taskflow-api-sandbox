@@ -17,7 +17,7 @@ Write and run an automated outside-the-deck security test against TaskFlow that 
 
 - Complete the 5 formative checks in [B1 · API Security, Auth/Authz & Secrets](../track-b/b1-security-authz.html).
 - Start the TaskFlow Local Twin from your clone or Codespace of `https://github.com/jon-salud/taskflow-api-sandbox` (`npm run dev`, listening on `http://127.0.0.1:8787`) and confirm `.dev.vars` exists locally (gitignored).
-- Have Node.js 20+ (or Playwright TS / Python `pytest` + `httpx`) and `curl` (`curl.exe` on Windows PowerShell) ready.
+- Have Node.js 22.19+ (or Playwright TS / Python `pytest` + `httpx`) and `curl` (`curl.exe` on Windows PowerShell) ready.
 - Optional secret scanner: `gitleaks` (`brew install gitleaks` / binary release) or `git status` + `git diff` inspection.
 
 ## Steps
@@ -98,7 +98,7 @@ Read an optional `BUG_MODE` environment variable (`process.env.BUG_MODE` in Node
 ## Solution
 
 <details>
-<summary>Show a self-contained Node 20+ automated self-grading security script (no dependencies)</summary>
+<summary>Show a self-contained Node 22.19+ automated self-grading security script (no dependencies)</summary>
 
 Save temporarily in a local scratch folder (outside your `taskflow-api-sandbox` source folder), run with `node b1-check.mjs`, then run `BUG_MODE=bola-bypass node b1-check.mjs` to prove the BOLA check catches the bypass:
 

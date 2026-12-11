@@ -13,7 +13,7 @@ Configure a non-bypassable GitHub Actions CI release gate for the TaskFlow sandb
 ## Before you start
 
 - Complete the pre-work checks in [Module B3 (`b3-cicd-gates.html`)](../track-b/b3-cicd-gates.html).
-- A fork of this repository on GitHub (with Actions enabled) and Git + Node.js 20+ installed locally.
+- A fork of this repository on GitHub (with Actions enabled) and Git + Node.js 22.19+ installed locally.
 - Decide on your primary automation track: **Playwright (TypeScript)** or **`pytest` + `httpx` (Python)** (both also run `npm run verify` as a baseline sanity gate).
 
 ## Steps
@@ -30,7 +30,7 @@ Configure a non-bypassable GitHub Actions CI release gate for the TaskFlow sandb
 
 3. **Create `.github/workflows/taskflow-b3-gate.yml`.**
    - Trigger on `pull_request` and `push` to your branch.
-   - Check out the repo and set up Node 20 (plus Python 3.11+ if running `pytest`).
+   - Check out the repo and set up Node 24 (plus Python 3.11+ if running `pytest`).
    - From the root of your fork/template of `https://github.com/jon-salud/taskflow-api-sandbox`:
      1. Install dependencies (`npm ci`).
      2. Generate `.dev.vars` cleanly without printing the secret (`printf 'SANDBOX_SIGNING_SECRET=%s\n' "$SANDBOX_SIGNING_SECRET" > .dev.vars`).
@@ -139,7 +139,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
 
       - name: Install sandbox dependencies

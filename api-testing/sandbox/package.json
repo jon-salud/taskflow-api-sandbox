@@ -4,6 +4,9 @@
   "private": true,
   "description": "TaskFlow REST API Testing Sandbox for Hono + OpenAPI 3.1 + Cloudflare Workers & D1",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

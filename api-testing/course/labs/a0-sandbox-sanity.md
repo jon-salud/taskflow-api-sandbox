@@ -11,7 +11,7 @@ Start the TaskFlow API Testing Sandbox (locally, in GitHub Codespaces, or via a 
 
 ## Before you start
 
-- Node.js 20+ and `npm` installed (`node -v`).
+- Node.js 22.19+ (22/24 LTS) and `npm` installed (`node -v`).
 - `curl` (macOS/Linux) or `curl.exe` in Windows PowerShell (`curl` in Windows PowerShell 5.1 is an alias for `Invoke-WebRequest`).
 - Optional: Bruno, Postman, or a modern browser for viewing `/docs`.
 
