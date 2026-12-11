@@ -29,10 +29,10 @@ Start the TaskFlow API Testing Sandbox (locally, in GitHub Codespaces, or via a 
    npm run dev
    ```
 
-   Leave this terminal running. *(If using a hosted Cloudflare Workers URL, skip this step and set `BASE_URL` to that URL; if it returns `429 DAILY_SANDBOX_LIMIT_REACHED`, switch back to your Local Twin or Codespace.)*
+   Leave this terminal running. *(In **GitHub Codespaces**, still use `http://127.0.0.1:8787` inside your Codespace terminal, and open `/docs` via the **Ports** tab's forwarded URL `https://<codespace>-8787.app.github.dev/docs`; if using desktop Postman/Bruno outside the browser, set port `8787` visibility to **Public**.)*
 
 2. **Verify health and interactive docs.**
-   - Open `http://127.0.0.1:8787/docs` in a browser to see the Scalar OpenAPI 3.1 reference.
+   - Open `http://127.0.0.1:8787/docs` in a browser (or the **Ports → 8787 → Open in Browser** link in Codespaces) to see the Scalar OpenAPI 3.1 reference.
    - Run `curl -i http://127.0.0.1:8787/health` (use `curl.exe` on Windows) and confirm `200 OK` with `"status": "ok"`.
 
 3. **Confirm unauthenticated protection (`401`).**

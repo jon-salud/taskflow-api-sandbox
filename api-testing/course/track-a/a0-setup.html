@@ -99,6 +99,7 @@ npm run dev
                 <tr><td><code>no such table: tasks</code></td><td>Local D1 migration not applied</td><td>Run <code>npx wrangler d1 migrations apply DB --local -y</code></td></tr>
                 <tr><td><code>Address already in use :8787</code></td><td>Another local server holds port 8787</td><td>Stop the other process or pass <code>--port 8788</code></td></tr>
                 <tr><td><code>curl</code> flags fail on Windows</td><td>PowerShell aliases <code>curl</code> to <code>Invoke-WebRequest</code></td><td>Always run <code>curl.exe</code> in Windows PowerShell</td></tr>
+                <tr><td>Codespaces URL or GitHub login redirect</td><td>Browser needs the Ports tab URL; desktop tools hit Private port auth</td><td>Terminal: use <code>http://127.0.0.1:8787</code> · Browser: open port <code>8787</code> from <strong>Ports</strong> tab · Desktop Postman/Bruno: set port <code>8787</code> visibility to <strong>Public</strong></td></tr>
               </table>
               <aside class="notes"><p>Most Day-1 errors come from forgetting .dev.vars or using PowerShell's built-in curl alias.</p></aside>
             </section>
