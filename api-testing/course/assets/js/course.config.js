@@ -5,7 +5,7 @@ window.COURSE_CONFIG = {
   courseSlug: "api-testing",
   feedbackFallbackRepo: "https://github.com/jon-salud/taskflow-api-sandbox",
   title: "API Testing: Concepts, Manual, Automated & Tools",
-  eyebrow: "Open Training Library · TaskFlow Sandbox",
+  eyebrow: "learn.jonsalud.net // TaskFlow Sandbox",
   heading: "Test REST APIs with confidence",
   lede:
     "A public, self-paced course covering HTTP fundamentals, contract design, manual exploration, dual-track automation (Playwright TS & pytest), authz/BOLA safety, and CI release gates — wired to the TaskFlow sandbox.",
@@ -55,7 +55,7 @@ window.COURSE_CONFIG = {
 
   decoder: {
     toggle: "HTTP notes",
-    title: "🔤 HTTP decoder",
+    title: "HTTP DECODER",
     hint: "New to HTTP? Decoder notes explain methods, status codes, headers and JSON the first time they appear.",
   },
 

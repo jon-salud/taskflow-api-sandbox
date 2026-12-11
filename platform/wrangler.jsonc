@@ -49,6 +49,8 @@
     "DAILY_TELEMETRY_LIMIT": "30000",
     "DAILY_FORM_LIMIT": "500",
     "POSTHOG_HOST": "https://eu.i.posthog.com",
-    "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox"
+    "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox",
+    "FEATURE_WAITLIST_FORM": "true",
+    "FEATURE_WORKSHOP_FORM": "true"
   }
 }

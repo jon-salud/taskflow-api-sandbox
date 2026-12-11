@@ -9,5 +9,5 @@ Vendored built files only. Do not edit them.
 | alpinejs       | 3.17.6  | alpine.min.js                                 | MIT     |
 | minisearch     | 7.2.0   | minisearch.js (UMD, global `MiniSearch`)      | MIT     |
 
-The bundled font is Source Sans 3 (SIL OFL, see `assets/fonts/OFL.txt`).
+The bundled fonts are Inter (variable, SIL OFL) and Space Mono (400/700/italic, SIL OFL, see `assets/fonts/OFL.txt`).
 To upgrade a library, reinstall it into a scratch folder and copy the same files over.

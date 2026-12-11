@@ -85,12 +85,14 @@ await check("GET /api/health returns D1 ok", async () => {
   assert.equal(json.db, "ok");
 });
 
-await check("GET /api/config returns environment and no-store", async () => {
+await check("GET /api/config returns environment, features, and no-store", async () => {
   const r = await fetch(`${BASE}/api/config`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("cache-control") || "", /no-store/);
   const json = await r.json();
   assert.equal(typeof json.turnstileSiteKey, "string");
+  assert.equal(typeof json.features?.waitlistForm, "boolean");
+  assert.equal(typeof json.features?.workshopForm, "boolean");
 });
 
 await check("Unknown /api/* routes return JSON 404 instead of falling through to assets", async () => {

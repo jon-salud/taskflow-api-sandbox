@@ -40,6 +40,18 @@ const ALLOWED_MODES = new Set(["self", "present"]);
 const MODULE_RE = /^[a-z0-9_-]{1,32}$/;
 const FORM_POST_PATHS = new Set(["/api/feedback", "/api/waitlist", "/api/workshop"]);
 
+function isFeatureEnabled(raw: string | undefined, defaultValue: boolean): boolean {
+  if (raw === undefined || raw.trim() === "") return defaultValue;
+  return /^(true|1|yes|on)$/i.test(raw.trim());
+}
+
+function getFeatureFlags(env: AppEnv) {
+  return {
+    waitlistForm: isFeatureEnabled(env.FEATURE_WAITLIST_FORM, true),
+    workshopForm: isFeatureEnabled(env.FEATURE_WORKSHOP_FORM, false),
+  };
+}
+
 const app = new Hono<{ Bindings: AppEnv }>();
 
 function dailyQuotaExceeded(c: Context<{ Bindings: AppEnv }>, scope: BudgetScope): Response {
@@ -89,6 +101,13 @@ app.onError((err, c) => {
 app.use("*", async (c, next) => {
   const cfg = getBudgetConfig(c.env);
   const isPost = c.req.method === "POST";
+  const features = getFeatureFlags(c.env);
+  if (isPost && c.req.path === "/api/waitlist" && !features.waitlistForm) {
+    return c.json({ error: "Not found." }, 404);
+  }
+  if (isPost && c.req.path === "/api/workshop" && !features.workshopForm) {
+    return c.json({ error: "Not found." }, 404);
+  }
   const isTelemetry = isPost && c.req.path === "/api/telemetry";
   if (isTelemetry) {
     if (!checkOrigin(c.req.raw, c.env)) {
@@ -126,6 +145,7 @@ app.get("/api/config", (c) => {
   return c.json({
     environment: c.env.ENVIRONMENT || "local",
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || "",
+    features: getFeatureFlags(c.env),
   });
 });
 

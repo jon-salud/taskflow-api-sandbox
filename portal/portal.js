@@ -7,16 +7,15 @@
 
   function syncThemeBtn() {
     if (!themeBtn) return;
-    const isDark = html.dataset.theme === "dark";
+    const isDark = html.dataset.theme !== "light";
     themeBtn.setAttribute("aria-pressed", String(isDark));
     themeBtn.textContent = isDark ? "Light" : "Dark";
   }
 
   syncThemeBtn();
   themeBtn?.addEventListener("click", () => {
-    const next = html.dataset.theme === "dark" ? "light" : "dark";
-    if (next === "dark") html.dataset.theme = "dark";
-    else delete html.dataset.theme;
+    const next = html.dataset.theme === "light" ? "dark" : "light";
+    html.dataset.theme = next;
     try {
       localStorage.setItem(THEME_KEY, next);
     } catch {}
@@ -45,16 +44,52 @@
     return turnstileState.scriptPromise;
   }
 
-  async function mountWidgets(siteKey) {
+  const DEFAULT_FEATURES = {
+    waitlistForm: true,
+    workshopForm: false,
+  };
+  let activeFeatures = { ...DEFAULT_FEATURES };
+
+  function applyFeatures(raw) {
+    activeFeatures = {
+      waitlistForm: typeof raw?.waitlistForm === "boolean" ? raw.waitlistForm : DEFAULT_FEATURES.waitlistForm,
+      workshopForm: typeof raw?.workshopForm === "boolean" ? raw.workshopForm : DEFAULT_FEATURES.workshopForm,
+    };
+
+    document.querySelectorAll("[data-feature]").forEach((el) => {
+      const key = el.dataset.feature;
+      el.hidden = !activeFeatures[key];
+    });
+
+    document.querySelectorAll("[data-feature-fallback]").forEach((el) => {
+      const key = el.dataset.featureFallback;
+      if (key === "workshopForm") {
+        el.hidden = !(!activeFeatures.workshopForm && activeFeatures.waitlistForm);
+      } else {
+        el.hidden = !!activeFeatures[key];
+      }
+    });
+
+    const formsSection = document.getElementById("forms-section");
+    const formsGrid = formsSection?.querySelector(".forms-grid");
+    const visibleForms = (activeFeatures.waitlistForm ? 1 : 0) + (activeFeatures.workshopForm ? 1 : 0);
+    if (formsSection) formsSection.hidden = visibleForms === 0;
+    if (formsGrid) formsGrid.classList.toggle("single", visibleForms === 1);
+  }
+
+  applyFeatures(DEFAULT_FEATURES);
+
+  async function mountWidgets(siteKey, features) {
     if (!siteKey) return;
     turnstileState.siteKey = siteKey;
     try {
       const ts = await loadTurnstileScript();
       const slots = [
-        { id: "turnstile-waitlist", action: "waitlist" },
-        { id: "turnstile-workshop", action: "workshop" },
+        { id: "turnstile-waitlist", action: "waitlist", enabled: features.waitlistForm },
+        { id: "turnstile-workshop", action: "workshop", enabled: features.workshopForm },
       ];
       for (const slot of slots) {
+        if (!slot.enabled) continue;
         const el = document.getElementById(slot.id);
         if (!el || turnstileState.widgets.has(slot.id)) continue;
         const widgetId = ts.render(el, {
@@ -73,7 +108,8 @@
     fetch("/api/config")
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
-        if (cfg?.turnstileSiteKey) mountWidgets(cfg.turnstileSiteKey);
+        if (cfg?.features) applyFeatures(cfg.features);
+        if (cfg?.turnstileSiteKey) mountWidgets(cfg.turnstileSiteKey, activeFeatures);
       })
       .catch(() => {});
   }

@@ -18,8 +18,12 @@
   </head>
   <body class="cert-body" x-data="certificate()">
     <header class="site-header">
-      <a href="index.html"><img class="logo" src="assets/img/logo.svg" alt="Back to course map" /></a>
-      <span class="site-title" x-text="cfg.title"></span>
+      <a class="portal-link" href="../">← learn.jonsalud.net</a>
+      <span class="sep" aria-hidden="true">/</span>
+      <a class="brand-group" href="index.html">
+        <img class="logo" src="assets/img/logo.svg" alt="Back to course map" />
+        <span class="site-title" x-text="cfg.title"></span>
+      </a>
       <div class="spacer"></div>
       <a class="btn secondary" href="index.html">Course map</a>
     </header>
@@ -62,14 +66,17 @@
             <div>
               <article class="certificate" aria-label="Certificate of completion">
                 <div class="c-top">
-                  <img src="assets/img/logo.svg" alt="" />
+                  <div class="c-top-brand">
+                    <img src="assets/img/logo.svg" alt="" />
+                    <span class="c-org">learn.jonsalud.net</span>
+                  </div>
                   <div class="c-id">
-                    Certificate ID<br /><b x-text="certId"></b>
+                    CERTIFICATE_ID // <b x-text="certId"></b>
                   </div>
                 </div>
 
                 <div class="c-body">
-                  <p class="c-kicker">Certificate of completion</p>
+                  <p class="c-kicker">// Certificate of completion</p>
                   <p class="c-sub">This certifies that</p>
                   <p class="c-name" x-text="name"></p>
                   <p class="c-course">has completed <b><span x-text="cfg.title"></span> · <span x-text="trackName"></span></b></p>
@@ -79,7 +86,7 @@
                 </div>
 
                 <div class="c-foot">
-                  <div><span class="k">Date</span><span class="v" x-text="dateText"></span></div>
+                  <div><span class="k">Issued</span><span class="v" x-text="dateText"></span></div>
                   <div><span class="k" x-text="ev.footLabel + ' ' + ev.reviewerLabel.toLowerCase()"></span><span class="v" x-text="reviewer"></span></div>
                   <div><span class="k" x-text="ev.footLabel"></span><span class="v"><template x-if="ev.type === 'url'"><a :href="pr" x-text="prShort"></a></template><template x-if="ev.type !== 'url'"><span x-text="pr"></span></template></span></div>
                 </div>

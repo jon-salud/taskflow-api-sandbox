@@ -17,11 +17,15 @@
   </head>
   <body x-data="courseMap()" x-init="document.title = cfg.title + ' · Course map'">
     <header class="site-header">
-      <img class="logo" src="assets/img/logo.svg" alt="" />
-      <span class="site-title" x-text="cfg.title"></span>
+      <a class="portal-link" href="../">← learn.jonsalud.net</a>
+      <span class="sep" aria-hidden="true">/</span>
+      <a class="brand-group" href="index.html">
+        <img class="logo" src="assets/img/logo.svg" alt="" />
+        <span class="site-title" x-text="cfg.title"></span>
+      </a>
       <div class="spacer"></div>
       <a class="site-search" href="search.html" onclick="if (window.CourseSearch) { event.preventDefault(); CourseSearch.open(); }"
-         title="Search the course (shortcut /)">⌕ Search <kbd>/</kbd></a>
+         title="Search the course (shortcut /)">Search <kbd>/</kbd></a>
       <div class="toggles" role="group" aria-label="Display options">
         <button class="toggle" type="button" data-pref="mode:self" @click="toggle('mode')" title="Self-paced: explanations under each slide, checks required to move on">Self-paced</button>
         <template x-if="cfg.decoder"><button class="toggle" type="button" data-pref="ts" @click="toggle('ts')" :title="'Show the ' + cfg.decoder.title.replace(/^\S+\s/, '') + ' notes'" x-text="cfg.decoder.toggle"></button></template>
@@ -30,28 +34,30 @@
     </header>
 
     <main class="site-main">
-      <section class="hero">
-        <div>
-          <p class="eyebrow" x-text="cfg.eyebrow"></p>
-          <h1 x-text="cfg.heading"></h1>
-          <p class="lede" x-html="cfg.lede"></p>
-          <div class="hero-actions">
-            <a class="btn" :href="nextUp.href" x-text="nextUp.label"></a>
-            <a class="btn secondary" href="#how">How this course works</a>
-          </div>
+      <section class="masthead">
+        <div class="masthead-top">
+          <p class="eyebrow" x-text="'// ' + cfg.eyebrow"></p>
           <form class="hero-search" role="search" action="search.html">
-            <label for="hero-q" x-text="'Need a refresher? Search every slide' + (hasIndex ? ', ' + cfg.search.indexNoun : '') + ' and lab'"></label>
+            <label class="sr-only" for="hero-q" x-text="'Search every slide' + (hasIndex ? ', ' + cfg.search.indexNoun : '') + ' and lab'"></label>
             <div class="hero-search-row">
-              <input id="hero-q" name="q" type="search" autocomplete="off" spellcheck="false" :placeholder="'e.g. a keyword' + (hasIndex ? ' or ' + (/^[aeiou]/i.test(cfg.search.indexNoun) ? 'an ' : 'a ') + cfg.search.indexNoun + ' name' : '')" />
-              <button class="btn secondary" type="submit">Search</button>
+              <input id="hero-q" name="q" type="search" autocomplete="off" spellcheck="false" :placeholder="'Search slides' + (hasIndex ? ' or ' + cfg.search.indexNoun + 's' : '') + '…'" />
+              <button class="btn secondary" type="submit">Go</button>
             </div>
-            <a class="small" href="search.html#api" x-show="hasIndex" x-text="'Browse the ' + cfg.search.indexLabel + ' →'"></a>
           </form>
         </div>
-        <div class="hero-stats" aria-label="Your progress">
+
+        <h1 x-text="cfg.heading"></h1>
+        <p class="lede" x-html="cfg.lede"></p>
+        <div class="masthead-bar">
+          <a class="btn" :href="nextUp.href" x-text="nextUp.label + ' →'"></a>
+          <a class="btn secondary" href="search.html#api" x-show="hasIndex" x-text="cfg.search.indexLabel"></a>
+          <a class="text-link" href="#how">How it works ↓</a>
+        </div>
+
+        <div class="progress-strip" aria-label="Your progress">
           <template x-for="t in trackKeys" :key="t">
-            <div class="hero-stat">
-              <span class="label" x-text="tracks[t].name"></span>
+            <div class="progress-cell">
+              <span class="label" x-text="'Track ' + t + ' // ' + tracks[t].name"></span>
               <span class="num"><b x-text="summary(t).done"></b> / <span x-text="summary(t).total"></span></span>
               <span class="bar" role="progressbar" :aria-valuenow="summary(t).done" aria-valuemin="0" :aria-valuemax="summary(t).total" :aria-label="tracks[t].name + ' modules complete'">
                 <span :style="'width:' + (summary(t).total ? (100 * summary(t).done / summary(t).total) : 0) + '%'"></span>
@@ -61,61 +67,95 @@
         </div>
       </section>
 
-      <template x-for="t in trackKeys" :key="t">
-        <section class="track" :aria-labelledby="'track-' + t">
-          <div class="track-head">
-            <div>
-              <p class="eyebrow" x-text="tracks[t].eyebrow"></p>
-              <h2 :id="'track-' + t" x-text="tracks[t].name"></h2>
-              <p class="muted" x-text="tracks[t].blurb"></p>
-            </div>
-            <div class="cert-box" :class="{ ready: summary(t).complete }">
-              <template x-if="summary(t).complete">
-                <a class="btn" :href="'certificate.html?track=' + t">🎓 Claim your certificate</a>
+      <div class="workbench">
+        <aside class="course-rail" aria-label="Course navigation and controls">
+          <div class="rail-block">
+            <p class="rail-heading">// Tracks</p>
+            <ul class="rail-nav">
+              <template x-for="t in trackKeys" :key="t">
+                <li>
+                  <a :href="'#track-' + t">
+                    <span x-text="'Track ' + t + ' · ' + tracks[t].name"></span>
+                    <span class="cnt" :class="{ ready: summary(t).complete }" x-text="summary(t).done + '/' + summary(t).total"></span>
+                  </a>
+                </li>
               </template>
-              <template x-if="!summary(t).complete">
-                <p class="small muted"><span aria-hidden="true">🎓</span> Certificate unlocks after
-                  <b x-text="summary(t).total - summary(t).done"></b> more module(s)</p>
-              </template>
-            </div>
+            </ul>
           </div>
 
-          <ol class="module-grid">
-            <template x-for="m in modules.filter(x => x.track === t)" :key="m.id">
-              <li class="module" :class="[status(m.id), built(m.id) ? '' : 'soon', m.capstone ? 'capstone' : '']">
-                <a :href="built(m.id) ? m.href : null" :aria-disabled="!built(m.id)" :tabindex="built(m.id) ? 0 : -1">
-                  <span class="code" x-text="m.code"></span>
-                  <span class="title" x-text="m.title"></span>
-                  <span class="meta">
-                    <span x-text="m.mins + ' min'"></span>
-                    <template x-if="m.optional"><span class="tag">Optional</span></template>
-                    <template x-if="m.capstone"><span class="tag brand">Capstone</span></template>
-                    <template x-if="!built(m.id)"><span class="tag">Coming soon</span></template>
-                  </span>
-                  <span class="state" x-text="label(m.id)"></span>
-                </a>
-              </li>
-            </template>
-          </ol>
-        </section>
-      </template>
+          <div class="rail-block">
+            <p class="rail-heading">// Keyboard</p>
+            <ul class="shortcut-list">
+              <li><span>Core slide path</span><kbd>→</kbd></li>
+              <li><span>Go deeper</span><kbd>↓</kbd></li>
+              <li><span>Self-paced / Present</span><kbd>M</kbd></li>
+              <li><span>Quick search</span><kbd>/</kbd></li>
+              <li><span>Speaker notes</span><kbd>S</kbd></li>
+            </ul>
+          </div>
 
-      <section id="how" class="how">
-        <h2>How this course works</h2>
-        <div class="how-grid">
-          <div><h3>→ Main path, ↓ go deeper</h3><p>Use the arrow keys. Right follows the core path. When a slide says <em>Go deeper ↓</em>, Down opens optional detail. Skip it freely on your first pass.</p></div>
-          <template x-if="cfg.comparison || cfg.localLabel"><div><h3 x-text="cfg.comparison?.title ?? 'Two columns, every concept'"></h3><p x-text="cfg.comparison?.text ?? ('Left: ' + cfg.genericLabel + '. Right: ' + cfg.localLabel + ', a real example with its source (file and line, or document and section), so you can look at the original.')"></p></div></template>
-          <div><h3>Self-paced or presented</h3><p><b>Self-paced</b> shows an "Explain more" panel and asks you to answer each check before moving on. <b>Present</b> hides both (press <kbd>S</kbd> for speaker notes). Switch any time with <kbd>M</kbd>.</p></div>
-          <div><h3>Checks, not tests</h3><p>Short questions every few slides, with feedback that explains <em>why</em>. Retries are unlimited and only you see your results.</p></div>
-          <template x-if="cfg.decoder"><div><h3 x-text="cfg.decoder.title"></h3><p><span x-text="cfg.decoder.hint"></span> Already fluent? Switch <b x-text="cfg.decoder.toggle"></b> off.</p></div></template>
-          <div><h3>⌕ Find it again</h3><p>Press <kbd>/</kbd> anywhere to search slides<span x-text="hasIndex ? ', ' + cfg.search.indexNoun + 's' : ''"></span> and labs. Results open on the exact slide in <b>browse</b> mode: checks are optional and your progress is unchanged.</p></div>
-          <template x-if="cfg.howTabs !== false"><div><h3 x-text="cfg.howTabs?.title ?? 'macOS or Windows'"></h3><p x-text="cfg.howTabs?.text ?? 'Every command has a tab per operating system. Your choice is remembered across the whole course.'"></p></div></template>
+          <div class="rail-block">
+            <p class="rail-heading">// Local state</p>
+            <p class="small muted" style="margin: 0 0 8px">
+              Progress is stored in <code>localStorage</code> only.
+            </p>
+            <button type="button" class="linkish small" @click="reset()">Reset my progress</button>
+          </div>
+        </aside>
+
+        <div class="syllabus-stream">
+          <template x-for="t in trackKeys" :key="t">
+            <section class="track" :aria-labelledby="'track-' + t">
+              <div class="track-head">
+                <div>
+                  <p class="eyebrow" x-text="'// ' + tracks[t].eyebrow"></p>
+                  <h2 :id="'track-' + t" x-text="tracks[t].name"></h2>
+                  <p class="muted" x-text="tracks[t].blurb"></p>
+                </div>
+                <div class="cert-box" :class="{ ready: summary(t).complete }">
+                  <template x-if="summary(t).complete">
+                    <a class="btn" :href="'certificate.html?track=' + t">Claim certificate →</a>
+                  </template>
+                  <template x-if="!summary(t).complete">
+                    <p class="small muted">Certificate unlocks in <b x-text="summary(t).total - summary(t).done"></b> module(s)</p>
+                  </template>
+                </div>
+              </div>
+
+              <ol class="module-grid">
+                <template x-for="m in modules.filter(x => x.track === t)" :key="m.id">
+                  <li class="module" :class="[status(m.id), built(m.id) ? '' : 'soon', m.capstone ? 'capstone' : '']">
+                    <a :href="built(m.id) ? m.href : null" :aria-disabled="!built(m.id)" :tabindex="built(m.id) ? 0 : -1">
+                      <span class="code" x-text="'[' + m.code + ']'"></span>
+                      <span class="title-wrap">
+                        <span class="title" x-text="m.title"></span>
+                        <template x-if="m.optional"><span class="tag">Optional</span></template>
+                        <template x-if="m.capstone"><span class="tag brand">Capstone</span></template>
+                        <template x-if="!built(m.id)"><span class="tag">Soon</span></template>
+                      </span>
+                      <span class="meta" x-text="m.mins + ' min'"></span>
+                      <span class="state" x-text="label(m.id) || (built(m.id) ? 'Open →' : '—')"></span>
+                    </a>
+                  </li>
+                </template>
+              </ol>
+            </section>
+          </template>
+
+          <details id="how" class="how-drawer">
+            <summary>How this course works</summary>
+            <div class="how-grid">
+              <div><h3>→ Main path, ↓ go deeper</h3><p>Use the arrow keys. Right follows the core path. When a slide says <em>Go deeper ↓</em>, Down opens optional detail. Skip it freely on your first pass.</p></div>
+              <template x-if="cfg.comparison || cfg.localLabel"><div><h3 x-text="cfg.comparison?.title ?? 'Two columns, every concept'"></h3><p x-text="cfg.comparison?.text ?? ('Left: ' + cfg.genericLabel + '. Right: ' + cfg.localLabel + ', a real example with its source (file and line, or document and section), so you can look at the original.')"></p></div></template>
+              <div><h3>Self-paced or presented</h3><p><b>Self-paced</b> shows an "Explain more" panel and asks you to answer each check before moving on. <b>Present</b> hides both (press <kbd>S</kbd> for speaker notes). Switch any time with <kbd>M</kbd>.</p></div>
+              <div><h3>Checks, not tests</h3><p>Short questions every few slides, with feedback that explains <em>why</em>. Retries are unlimited and only you see your results.</p></div>
+              <template x-if="cfg.decoder"><div><h3 x-text="cfg.decoder.title"></h3><p><span x-text="cfg.decoder.hint"></span> Already fluent? Switch <b x-text="cfg.decoder.toggle"></b> off.</p></div></template>
+              <div><h3>Search &amp; browse mode</h3><p>Press <kbd>/</kbd> anywhere to search slides<span x-text="hasIndex ? ', ' + cfg.search.indexNoun + 's' : ''"></span> and labs. Results open on the exact slide in <b>browse</b> mode: checks are optional and your progress is unchanged.</p></div>
+              <template x-if="cfg.howTabs !== false"><div><h3 x-text="cfg.howTabs?.title ?? 'macOS or Windows'"></h3><p x-text="cfg.howTabs?.text ?? 'Every command has a tab per operating system. Your choice is remembered across the whole course.'"></p></div></template>
+            </div>
+          </details>
         </div>
-        <p class="small muted">
-          Progress is stored only in this browser (<code>localStorage</code>). Nothing is sent anywhere.
-          <button type="button" class="linkish" @click="reset()">Reset my progress</button>
-        </p>
-      </section>
+      </div>
     </main>
 
     <footer class="site-footer small muted" x-html="cfg.footer"></footer>

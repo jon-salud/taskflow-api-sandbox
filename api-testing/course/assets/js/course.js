@@ -75,7 +75,7 @@
   const BROWSE = params.get("from") === "search";
   if (params.has("mode")) state.prefs.mode = params.get("mode") === "self" ? "self" : "present";
   state.prefs.mode ??= "self";
-  state.prefs.theme ??= matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  state.prefs.theme ??= "dark";
   state.prefs.os ??= /Win/i.test(navigator.userAgentData?.platform ?? navigator.platform) ? "win" : "mac";
   state.prefs.tabs ??= {}; // remembered choice per tab group, e.g. { platform: "ios", client: "curl" }
   state.prefs.ts ??= true;
@@ -210,15 +210,15 @@
     bar.innerHTML = `
       <a href="${esc(root)}index.html" aria-label="Course map"><img class="logo" src="${esc(root)}assets/img/logo.svg" alt=""></a>
       <div class="crumb">
-        <a href="${esc(root)}index.html">${esc(CFG.title)} · ${esc(TRACKS[m.track]?.name ?? "")}</a>
+        <a href="${esc(root)}index.html">${esc(CFG.title)} / ${esc(TRACKS[m.track]?.name ?? "")}</a>
         <strong>${esc(m.code)} · ${esc(m.title)}</strong>
       </div>
       <div class="track-dots" role="img" aria-label="${siblings.filter((s) => moduleStatus(s.id) === "done").length} of ${siblings.length} modules in this track complete">${dots}</div>
       <span class="pill" id="pwt-slide-pos" aria-live="off"></span>
       ${BROWSE ? '<span class="pill browse-pill" title="Opened from search: checks are optional and your Continue position is unchanged">Browsing</span>' : ""}
       <div class="spacer"></div>
-      ${window.CourseSearch ? '<button class="search-btn" type="button" title="Search the course" aria-label="Search the course (shortcut /)">⌕ Search <kbd>/</kbd></button>' : ""}
-      <button class="feedback-btn" type="button" title="Report a confusing slide or bug" aria-label="Send slide feedback">? Feedback</button>
+      ${window.CourseSearch ? '<button class="search-btn" type="button" title="Search the course" aria-label="Search the course (shortcut /)">Search <kbd>/</kbd></button>' : ""}
+      <button class="feedback-btn" type="button" title="Report a confusing slide or bug" aria-label="Send slide feedback">Feedback</button>
       <div class="toggles" role="group" aria-label="Display options">
         <button class="toggle" type="button" data-pref="mode:self" title="Self-paced: show explanations under each slide. Shortcut: M">Self-paced</button>
         ${CFG.decoder ? `<button class="toggle" type="button" data-pref="ts" title="Show the ${esc(CFG.decoder.title.replace(/^\S+\s/, ""))} notes">${esc(CFG.decoder.toggle)}</button>` : ""}
@@ -370,6 +370,7 @@
     const moduleId = document.querySelector(".pwt-toolbar[data-module]")?.dataset.module;
     renderToolbar();
     captureMermaidSources();
+    if (window.mermaid) configureMermaid();
     buildExplainPanels();
     buildScrollCue();
     wireOsTabs();
@@ -401,7 +402,7 @@
       const total = deck.getHorizontalSlides().length;
       const { h, v } = deck.getIndices();
       const el = posEl();
-      if (el) el.textContent = `Slide ${h + 1} of ${total}${v ? ` · deeper ${v}` : ""}`;
+      if (el) el.textContent = `${String(h + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}${v ? ` · ↓${v}` : ""}`;
       if (!moduleId) return;
       const m = mod(moduleId);
       m.total = total;
