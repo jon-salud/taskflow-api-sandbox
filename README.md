@@ -1,6 +1,6 @@
 # Training Library
 
-Private source-of-truth repository for open-access, self-paced technical courses (planned to be hosted as static sites under `jonsalud.net`).
+Private source-of-truth repository for open-access, self-paced technical courses (planned to be hosted as static sites under `learn.jonsalud.net`). See [ROADMAP.md](ROADMAP.md) for the multi-course future state, monetization trade-offs, and slide-level analytics/feedback plan.
 
 ## Courses
 
@@ -13,6 +13,7 @@ Private source-of-truth repository for open-access, self-paced technical courses
 ```text
 training-library/
 ├── README.md
+├── ROADMAP.md                   # Multi-course architecture, monetization & analytics plan
 └── api-testing/
     ├── PLAN.md                  # Risk-tiered training architecture & Build Handoff
     ├── topics.json              # Deterministic routing input for route_topic.py
