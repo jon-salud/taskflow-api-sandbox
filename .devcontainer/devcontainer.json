@@ -9,7 +9,7 @@
       "version": "3.12"
     }
   },
-  "postCreateCommand": "bash -lc '[ -f .dev.vars ] || cp .dev.vars.example .dev.vars; npm install && npm run types && npx wrangler d1 migrations apply DB --local -y'",
+  "postCreateCommand": "bash -lc '[ -f .dev.vars ] || cp .dev.vars.example .dev.vars; npm ci && npm run types && npx wrangler d1 migrations apply DB --local -y'",
   "forwardPorts": [8787],
   "portsAttributes": {
     "8787": {
