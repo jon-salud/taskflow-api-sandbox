@@ -27,11 +27,25 @@
   "triggers": {
     "crons": ["0 * * * *"]
   },
+  "ratelimits": [
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "1004",
+      "simple": { "limit": 180, "period": 60 }
+    },
+    {
+      "name": "HEAVY_LIMITER",
+      "namespace_id": "1005",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
   "vars": {
+    "ENVIRONMENT": "local",
     "SANDBOX_ENV": "sandbox",
     "SESSION_TTL_HOURS": "24",
     "MAX_BODY_BYTES": "16384",
     "DAILY_REQUEST_LIMIT": "85000",
+    "DAILY_D1_WRITE_LIMIT": "80000",
     "LOCAL_TWIN_REPO_URL": "https://github.com/jon-salud/taskflow-api-sandbox"
   }
   // Set secret in .dev.vars locally or via `npx wrangler secret put SANDBOX_SIGNING_SECRET`

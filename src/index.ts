@@ -2,17 +2,28 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { authenticateDemoUser, signToken, verifyToken, type AuthUser } from "./auth";
 import {
+  ROW_COST,
+  calcSessionClearRows,
+  calcSessionResetRows,
+  chargeRequest,
+  getBudgetConfig,
+  secondsUntilUtcMidnight,
+  type ApiSessionRowCounts,
+} from "./budget";
+import {
+  MAX_IDEMPOTENCY_KEYS_PER_SESSION,
+  MAX_TASKS_PER_SESSION,
   createTask,
   deleteTask,
   ensureSessionSeeded,
   getIdempotencyRecord,
+  getSessionRowCounts,
   getTaskById,
   getTenantStats,
   listTasks,
   nextFlakeCount,
-  incrementDailyUsage,
   purgeExpiredSessions,
-  purgeOldDailyUsage,
+  purgeOldDailyBudgets,
   resetSession,
   saveIdempotencyRecord,
   updateTask,
@@ -81,28 +92,22 @@ function getMaxBodyBytes(env: Env): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 16384;
 }
 
-function getDailyRequestLimit(env: Env): number {
-  const parsed = Number.parseInt(env.DAILY_REQUEST_LIMIT, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 85000;
-}
-
 function dailyLimitResponse(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   limit: number,
+  reason: "requests" | "rows" = "requests",
 ): Response {
-  const now = new Date();
-  const nextUtcMidnight = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0),
-  );
-  const retryAfterSeconds = Math.max(
-    1,
-    Math.ceil((nextUtcMidnight.getTime() - now.getTime()) / 1000),
-  );
-  const resetsAt = nextUtcMidnight.toISOString();
+  const retryAfterSeconds = secondsUntilUtcMidnight();
+  const resetsAt = new Date(Date.now() + retryAfterSeconds * 1000);
+  resetsAt.setUTCHours(0, 0, 0, 0);
+  if (resetsAt.getTime() <= Date.now()) {
+    resetsAt.setUTCDate(resetsAt.getUTCDate() + 1);
+  }
+  const resetsAtIso = resetsAt.toISOString();
 
   c.header("Retry-After", String(retryAfterSeconds));
   c.header("X-Daily-Quota-Limit", String(limit));
-  c.header("X-Daily-Quota-Reset", resetsAt);
+  c.header("X-Daily-Quota-Reset", resetsAtIso);
 
   return errorJson(
     c,
@@ -111,11 +116,45 @@ function dailyLimitResponse(
     "Today's free public sandbox quota has been reached. It resets at 00:00 UTC — or run the Local Twin / GitHub Codespace with zero limits.",
     {
       limit,
-      resetsAt,
+      reason,
+      resetsAt: resetsAtIso,
       localTwinRepo: c.env.LOCAL_TWIN_REPO_URL,
     },
   );
 }
+
+async function checkHeavyLimit(
+  c: Context<{ Bindings: Env; Variables: AppVariables }>,
+): Promise<Response | null> {
+  if (c.env.ENVIRONMENT !== "local" && !c.env.HEAVY_LIMITER) {
+    return errorJson(c, 503, "RATE_LIMITER_UNAVAILABLE", "Heavy-request protection is unavailable.");
+  }
+  if (c.env.ENVIRONMENT !== "local" && c.env.HEAVY_LIMITER) {
+    const ip = c.req.header("CF-Connecting-IP") || "unknown";
+    const { success } = await c.env.HEAVY_LIMITER.limit({ key: `ip:${ip}` });
+    if (!success) {
+      c.header("Retry-After", "60");
+      return errorJson(
+        c,
+        429,
+        "RATE_LIMITED",
+        "Too many heavy or session-creating requests from this IP. Pause briefly or run the Local Twin.",
+      );
+    }
+  }
+  return null;
+}
+
+// 0. Baseline security headers on all responses
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("X-Frame-Options", "DENY");
+  if (c.req.path.startsWith("/api/")) {
+    c.header("Cache-Control", "no-store");
+  }
+});
 
 // 1. CORS headers for browser tools, Scalar docs, and course embeds
 app.use(
@@ -141,6 +180,27 @@ app.use(
     ],
   }),
 );
+
+// 1b. Zero-write per-IP rate limiter before logging, body parsing, or D1 access
+app.use("*", async (c, next) => {
+  if (c.req.method !== "OPTIONS" && c.env.ENVIRONMENT !== "local" && !c.env.API_LIMITER) {
+    return errorJson(c, 503, "RATE_LIMITER_UNAVAILABLE", "API request protection is unavailable.");
+  }
+  if (c.req.method !== "OPTIONS" && c.env.ENVIRONMENT !== "local" && c.env.API_LIMITER) {
+    const ip = c.req.header("CF-Connecting-IP") || "unknown";
+    const { success } = await c.env.API_LIMITER.limit({ key: `ip:${ip}` });
+    if (!success) {
+      c.header("Retry-After", "60");
+      return errorJson(
+        c,
+        429,
+        "RATE_LIMITED",
+        "Too many requests from this IP. Pause briefly or run the Local Twin.",
+      );
+    }
+  }
+  return next();
+});
 
 // 2. Structured JSON observability logging + bug-mode header inspection
 app.use("*", async (c, next) => {
@@ -176,18 +236,11 @@ app.use("*", async (c, next) => {
   );
 });
 
-// 2b. Soft daily-limit guard on /api/* (keeps /, /health, /docs, /openapi.json always reachable)
+// 2b. Zero-write simulated daily-limit 429 toggle on /api/*
 app.use("/api/*", async (c, next) => {
-  const limit = getDailyRequestLimit(c.env);
   if (c.get("bugMode") === "daily-limit-429") {
-    return dailyLimitResponse(c, limit);
-  }
-  if (limit > 0) {
-    const utcDay = new Date().toISOString().slice(0, 10);
-    const count = await incrementDailyUsage(c.env.DB, utcDay);
-    if (count > limit) {
-      return dailyLimitResponse(c, limit);
-    }
+    const cfg = getBudgetConfig(c.env);
+    return dailyLimitResponse(c, cfg.requestLimit, "requests");
   }
   return next();
 });
@@ -267,8 +320,8 @@ app.use("*", async (c, next) => {
   return next();
 });
 
-// 4. Session isolation middleware for /api/v1/tasks*, /api/v1/admin*, and /api/v1/sandbox*
-async function requireSession(
+// 4. Zero-write session header validation (seeding & D1 charging happen inside route handlers)
+async function parseSessionMiddleware(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   next: () => Promise<void>,
 ): Promise<Response | void> {
@@ -289,28 +342,69 @@ async function requireSession(
   }
   c.header("X-Session-Id", sessionId);
   c.set("sessionId", sessionId);
+  return next();
+}
 
-  await ensureSessionSeeded(c.env.DB, sessionId, getTtlHours(c.env));
+async function chargeAndEnsureSession(
+  c: Context<{ Bindings: Env; Variables: AppVariables }>,
+  baseCost: number,
+  opts?: { prefetchedCounts?: ApiSessionRowCounts; applySlowAndFlaky?: boolean },
+): Promise<Response | null> {
+  const sessionId = c.get("sessionId");
+  const counts = opts?.prefetchedCounts ?? (await getSessionRowCounts(c.env.DB, sessionId));
+  const needsSeed = !counts.exists || counts.expired;
 
-  const bugMode = c.get("bugMode");
-  if (bugMode === "slow-response") {
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+  if (needsSeed) {
+    const limited = await checkHeavyLimit(c);
+    if (limited) return limited;
   }
 
-  if (bugMode === "flaky-503" && c.req.path.startsWith("/api/v1/tasks")) {
-    const attempt = await nextFlakeCount(c.env.DB, sessionId);
-    if (attempt % 2 === 1) {
-      return errorJson(
-        c,
-        503,
-        "UPSTREAM_FLAKY",
-        `Simulated transient failure (attempt ${attempt}). Retry succeeds on even attempts.`,
-        { attempt },
-      );
+  let extraCost = 0;
+  if (!counts.exists) {
+    extraCost = ROW_COST.sessionSeed;
+  } else if (counts.expired) {
+    extraCost = calcSessionClearRows(counts) + ROW_COST.sessionSeed;
+  }
+
+  const bugMode = c.get("bugMode");
+  const isFlakyTaskRoute =
+    Boolean(opts?.applySlowAndFlaky) &&
+    bugMode === "flaky-503" &&
+    c.req.path.startsWith("/api/v1/tasks");
+  if (isFlakyTaskRoute) {
+    extraCost += ROW_COST.flakeBump;
+  }
+
+  const cfg = getBudgetConfig(c.env);
+  const budget = await chargeRequest(c.env.DB, cfg, baseCost + extraCost);
+  if (!budget.allowed) {
+    const limit = budget.reason === "requests" ? cfg.requestLimit : cfg.rowLimit;
+    return dailyLimitResponse(c, limit, budget.reason);
+  }
+
+  if (needsSeed) {
+    await ensureSessionSeeded(c.env.DB, sessionId, getTtlHours(c.env));
+  }
+
+  if (opts?.applySlowAndFlaky) {
+    if (bugMode === "slow-response") {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    if (isFlakyTaskRoute) {
+      const attempt = await nextFlakeCount(c.env.DB, sessionId);
+      if (attempt % 2 === 1) {
+        return errorJson(
+          c,
+          503,
+          "UPSTREAM_FLAKY",
+          `Simulated transient failure (attempt ${attempt}). Retry succeeds on even attempts.`,
+          { attempt },
+        );
+      }
     }
   }
 
-  return next();
+  return null;
 }
 
 // 5. Bearer JWT auth middleware
@@ -365,6 +459,10 @@ app.get("/openapi.json", (c) => {
 });
 
 app.get("/docs", (c) => {
+  c.header(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https:; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.scalar.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+  );
   return c.html(`<!doctype html>
 <html lang="en">
   <head>
@@ -374,13 +472,16 @@ app.get("/docs", (c) => {
   </head>
   <body>
     <script id="api-reference" data-url="/openapi.json"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.88.0/dist/browser/standalone.min.js" integrity="sha384-EqxZbpc6fWzLoOtNJjm24j61zNQ6Rx5036TDFn84mI+ScgpUOYBghjuYMGddOviy" crossorigin="anonymous"></script>
   </body>
 </html>`);
 });
 
 // Auth routes
 app.post("/api/v1/auth/login", async (c) => {
+  const limited = await checkHeavyLimit(c);
+  if (limited) return limited;
+
   const body = c.get("parsedBody") ?? {};
   const email = body.email;
   const password = body.password;
@@ -391,6 +492,14 @@ app.post("/api/v1/auth/login", async (c) => {
       400,
       "VALIDATION_ERROR",
       "Both email and password strings are required.",
+    );
+  }
+  if (email.length > 120 || password.length > 128) {
+    return errorJson(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "email must be <= 120 characters and password <= 128 characters.",
     );
   }
 
@@ -413,8 +522,19 @@ app.get("/api/v1/auth/me", requireAuth, (c) => {
 });
 
 // Session-isolated sandbox reset
-app.post("/api/v1/sandbox/reset", requireSession, async (c) => {
+app.post("/api/v1/sandbox/reset", parseSessionMiddleware, async (c) => {
+  const limited = await checkHeavyLimit(c);
+  if (limited) return limited;
+
   const sessionId = c.get("sessionId");
+  const cfg = getBudgetConfig(c.env);
+  const counts = await getSessionRowCounts(c.env.DB, sessionId);
+  const budget = await chargeRequest(c.env.DB, cfg, calcSessionResetRows(counts));
+  if (!budget.allowed) {
+    const limit = budget.reason === "requests" ? cfg.requestLimit : cfg.rowLimit;
+    return dailyLimitResponse(c, limit, budget.reason);
+  }
+
   await resetSession(c.env.DB, sessionId, getTtlHours(c.env));
   return c.json({
     status: "reset",
@@ -496,9 +616,9 @@ function validateTaskFields(
   return { ok: true, data };
 }
 
-// Protected + session-isolated Task CRUD routes
-app.use("/api/v1/tasks*", requireSession, requireAuth);
-app.use("/api/v1/admin*", requireSession, requireAuth);
+// Protected + session-isolated Task CRUD routes (auth runs first so unauth calls write 0 D1 rows)
+app.use("/api/v1/tasks*", requireAuth, parseSessionMiddleware);
+app.use("/api/v1/admin*", requireAuth, parseSessionMiddleware);
 
 app.get("/api/v1/tasks", async (c) => {
   const user = c.get("user")!;
@@ -520,21 +640,24 @@ app.get("/api/v1/tasks", async (c) => {
 
   const page = Number.parseInt(pageRaw, 10);
   const limit = Number.parseInt(limitRaw, 10);
-  if (!Number.isFinite(page) || page < 1 || !Number.isFinite(limit) || limit < 1 || limit > 50) {
+  if (!Number.isFinite(page) || page < 1 || page > 100 || !Number.isFinite(limit) || limit < 1 || limit > 50) {
     return errorJson(
       c,
       400,
       "VALIDATION_ERROR",
-      "page must be >= 1 and limit must be between 1 and 50.",
+      "page must be between 1 and 100 and limit must be between 1 and 50.",
     );
   }
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.readOnly, { applySlowAndFlaky: true });
+  if (denied) return denied;
 
   const { items, total } = await listTasks(c.env.DB, {
     sessionId,
     tenantId: user.tenantId,
     status: statusParam as TaskStatus | undefined,
     priority: priorityParam as TaskPriority | undefined,
-    q: qParam?.trim() || undefined,
+    q: qParam?.trim().slice(0, 100) || undefined,
     page,
     limit,
   });
@@ -562,12 +685,20 @@ app.post("/api/v1/tasks", async (c) => {
   const body = c.get("parsedBody") ?? {};
   const idemKey = c.req.header("Idempotency-Key")?.trim();
 
-  if (idemKey) {
-    if (idemKey.length > 128) {
-      return errorJson(c, 400, "VALIDATION_ERROR", "Idempotency-Key max length is 128.");
-    }
+  if (idemKey && idemKey.length > 128) {
+    return errorJson(c, 400, "VALIDATION_ERROR", "Idempotency-Key max length is 128.");
+  }
+
+  const counts = await getSessionRowCounts(c.env.DB, sessionId);
+  if (idemKey && counts.exists && !counts.expired) {
     const cached = await getIdempotencyRecord(c.env.DB, sessionId, user.tenantId, idemKey);
     if (cached) {
+      const denied = await chargeAndEnsureSession(c, ROW_COST.readOnly, {
+        prefetchedCounts: counts,
+        applySlowAndFlaky: true,
+      });
+      if (denied) return denied;
+
       const parsed = JSON.parse(cached.responseBody) as { task?: { id?: string } };
       if (parsed.task?.id) {
         c.header("Location", `/api/v1/tasks/${parsed.task.id}`);
@@ -589,6 +720,30 @@ app.post("/api/v1/tasks", async (c) => {
   if (!validated.ok) {
     return errorJson(c, 400, "VALIDATION_ERROR", validated.message, validated.details);
   }
+
+  if (counts.exists && !counts.expired && counts.tasks >= MAX_TASKS_PER_SESSION) {
+    return errorJson(
+      c,
+      400,
+      "SESSION_LIMIT_REACHED",
+      `Maximum ${MAX_TASKS_PER_SESSION} tasks per session reached. Call POST /api/v1/sandbox/reset to continue.`,
+    );
+  }
+  if (idemKey && counts.exists && !counts.expired && counts.idempotencyKeys >= MAX_IDEMPOTENCY_KEYS_PER_SESSION) {
+    return errorJson(
+      c,
+      400,
+      "SESSION_LIMIT_REACHED",
+      `Maximum ${MAX_IDEMPOTENCY_KEYS_PER_SESSION} idempotency keys per session reached. Call POST /api/v1/sandbox/reset to continue.`,
+    );
+  }
+
+  const baseCost = idemKey ? ROW_COST.taskInsertWithIdem : ROW_COST.taskInsert;
+  const denied = await chargeAndEnsureSession(c, baseCost, {
+    prefetchedCounts: counts,
+    applySlowAndFlaky: true,
+  });
+  if (denied) return denied;
 
   const task = await createTask(c.env.DB, {
     sessionId,
@@ -621,6 +776,10 @@ app.get("/api/v1/tasks/:id", async (c) => {
   const user = c.get("user")!;
   const sessionId = c.get("sessionId");
   const bugMode = c.get("bugMode");
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.readOnly, { applySlowAndFlaky: true });
+  if (denied) return denied;
+
   const task = await getTaskById(c.env.DB, sessionId, c.req.param("id"));
 
   if (!task) {
@@ -638,6 +797,16 @@ app.put("/api/v1/tasks/:id", async (c) => {
   const user = c.get("user")!;
   const sessionId = c.get("sessionId");
   const bugMode = c.get("bugMode");
+
+  const body = c.get("parsedBody") ?? {};
+  const validated = validateTaskFields(body, true);
+  if (!validated.ok) {
+    return errorJson(c, 400, "VALIDATION_ERROR", validated.message, validated.details);
+  }
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.taskUpdate, { applySlowAndFlaky: true });
+  if (denied) return denied;
+
   const existing = await getTaskById(c.env.DB, sessionId, c.req.param("id"));
 
   if (!existing) {
@@ -645,12 +814,6 @@ app.put("/api/v1/tasks/:id", async (c) => {
   }
   if (bugMode !== "bola-bypass" && existing.tenantId !== user.tenantId) {
     return errorJson(c, 403, "FORBIDDEN", "You do not have access to this tenant's task.");
-  }
-
-  const body = c.get("parsedBody") ?? {};
-  const validated = validateTaskFields(body, true);
-  if (!validated.ok) {
-    return errorJson(c, 400, "VALIDATION_ERROR", validated.message, validated.details);
   }
 
   const updated = await updateTask(c.env.DB, sessionId, existing.id, {
@@ -668,14 +831,6 @@ app.patch("/api/v1/tasks/:id", async (c) => {
   const user = c.get("user")!;
   const sessionId = c.get("sessionId");
   const bugMode = c.get("bugMode");
-  const existing = await getTaskById(c.env.DB, sessionId, c.req.param("id"));
-
-  if (!existing) {
-    return errorJson(c, 404, "TASK_NOT_FOUND", "Task not found.");
-  }
-  if (bugMode !== "bola-bypass" && existing.tenantId !== user.tenantId) {
-    return errorJson(c, 403, "FORBIDDEN", "You do not have access to this tenant's task.");
-  }
 
   const body = c.get("parsedBody") ?? {};
   if (Object.keys(body).length === 0) {
@@ -685,6 +840,26 @@ app.patch("/api/v1/tasks/:id", async (c) => {
   const validated = validateTaskFields(body, false);
   if (!validated.ok) {
     return errorJson(c, 400, "VALIDATION_ERROR", validated.message, validated.details);
+  }
+  if (Object.keys(validated.data).length === 0) {
+    return errorJson(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "PATCH body must include at least one valid task field (title, description, status, priority, dueDate).",
+    );
+  }
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.taskUpdate, { applySlowAndFlaky: true });
+  if (denied) return denied;
+
+  const existing = await getTaskById(c.env.DB, sessionId, c.req.param("id"));
+
+  if (!existing) {
+    return errorJson(c, 404, "TASK_NOT_FOUND", "Task not found.");
+  }
+  if (bugMode !== "bola-bypass" && existing.tenantId !== user.tenantId) {
+    return errorJson(c, 403, "FORBIDDEN", "You do not have access to this tenant's task.");
   }
 
   if (existing.status === "done" && validated.data.status === "in_progress") {
@@ -711,6 +886,10 @@ app.delete("/api/v1/tasks/:id", async (c) => {
   const user = c.get("user")!;
   const sessionId = c.get("sessionId");
   const bugMode = c.get("bugMode");
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.taskDelete, { applySlowAndFlaky: true });
+  if (denied) return denied;
+
   const existing = await getTaskById(c.env.DB, sessionId, c.req.param("id"));
 
   if (!existing) {
@@ -730,6 +909,9 @@ app.get("/api/v1/admin/stats", async (c) => {
   if (user.role !== "admin") {
     return errorJson(c, 403, "ADMIN_REQUIRED", "Admin role is required to view tenant stats.");
   }
+
+  const denied = await chargeAndEnsureSession(c, ROW_COST.readOnly);
+  if (denied) return denied;
 
   const stats = await getTenantStats(c.env.DB, c.get("sessionId"), user.tenantId);
   return c.json(stats);
@@ -751,11 +933,10 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    const cfg = getBudgetConfig(env);
     const currentUtcDay = new Date().toISOString().slice(0, 10);
-    const [purgedSessions, purgedDailyRows] = await Promise.all([
-      purgeExpiredSessions(env.DB),
-      purgeOldDailyUsage(env.DB, currentUtcDay),
-    ]);
+    const purgedSessions = await purgeExpiredSessions(env.DB, cfg);
+    const purgedDailyRows = await purgeOldDailyBudgets(env.DB, cfg, currentUtcDay);
     console.log(
       JSON.stringify({ message: "purged expired sandbox state", purgedSessions, purgedDailyRows }),
     );

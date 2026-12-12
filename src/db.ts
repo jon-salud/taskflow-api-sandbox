@@ -1,3 +1,14 @@
+import {
+  ROW_COST,
+  calcSessionClearRows,
+  reserveRows,
+  type ApiSessionRowCounts,
+  type BudgetConfig,
+} from "./budget";
+
+export const MAX_TASKS_PER_SESSION = 50;
+export const MAX_IDEMPOTENCY_KEYS_PER_SESSION = 50;
+
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type TaskPriority = "low" | "medium" | "high";
 
@@ -69,7 +80,7 @@ async function seedSessionData(
       .bind(sessionId, nowMs, expiresAt),
     db
       .prepare(
-        `INSERT INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
+        `INSERT OR IGNORE INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
@@ -87,7 +98,7 @@ async function seedSessionData(
       ),
     db
       .prepare(
-        `INSERT INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
+        `INSERT OR IGNORE INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
@@ -105,7 +116,7 @@ async function seedSessionData(
       ),
     db
       .prepare(
-        `INSERT INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
+        `INSERT OR IGNORE INTO tasks (id, session_id, tenant_id, title, description, status, priority, due_date, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
@@ -122,6 +133,41 @@ async function seedSessionData(
         nowIso,
       ),
   ]);
+}
+
+export async function getSessionRowCounts(
+  db: D1Database,
+  sessionId: string,
+): Promise<ApiSessionRowCounts> {
+  const [sessionRow, taskRow, idemRow, flakeRow] = await Promise.all([
+    db
+      .prepare("SELECT expires_at FROM sessions WHERE session_id = ?")
+      .bind(sessionId)
+      .first<{ expires_at: number }>(),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM tasks WHERE session_id = ?")
+      .bind(sessionId)
+      .first<{ cnt: number }>(),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM idempotency_keys WHERE session_id = ?")
+      .bind(sessionId)
+      .first<{ cnt: number }>(),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM flake_counters WHERE session_id = ?")
+      .bind(sessionId)
+      .first<{ cnt: number }>(),
+  ]);
+
+  const exists = Boolean(sessionRow);
+  const expired = Boolean(sessionRow && sessionRow.expires_at <= Date.now());
+  return {
+    exists,
+    expired,
+    sessions: exists ? 1 : 0,
+    tasks: taskRow?.cnt ?? 0,
+    idempotencyKeys: idemRow?.cnt ?? 0,
+    flakeCounters: flakeRow?.cnt ?? 0,
+  };
 }
 
 /**
@@ -160,39 +206,51 @@ export async function resetSession(
   await seedSessionData(db, sessionId, ttlHours);
 }
 
+export interface PurgeResult {
+  purgedSessions: number;
+  reservedRows: number;
+  stoppedOnBudget: boolean;
+}
+
 /**
- * Deletes all expired sessions and associated rows (invoked by hourly cron).
+ * Deletes expired sessions and associated rows in bounded, pre-budgeted chunks (invoked by hourly cron).
  */
-export async function purgeExpiredSessions(db: D1Database): Promise<number> {
+export async function purgeExpiredSessions(
+  db: D1Database,
+  cfg: BudgetConfig,
+  maxRunRows = 5000,
+): Promise<PurgeResult> {
   const nowMs = Date.now();
   const expired = await db
-    .prepare("SELECT session_id FROM sessions WHERE expires_at <= ?")
+    .prepare("SELECT session_id FROM sessions WHERE expires_at <= ? ORDER BY expires_at ASC LIMIT 100")
     .bind(nowMs)
     .all<{ session_id: string }>();
 
-  const rows = expired.results ?? [];
-  if (rows.length === 0) return 0;
+  const ids = (expired.results ?? []).map((r) => r.session_id);
+  let purgedSessions = 0;
+  let reservedRows = 0;
+  let stoppedOnBudget = false;
 
-  await db.batch([
-    db
-      .prepare(
-        "DELETE FROM tasks WHERE session_id IN (SELECT session_id FROM sessions WHERE expires_at <= ?)",
-      )
-      .bind(nowMs),
-    db
-      .prepare(
-        "DELETE FROM idempotency_keys WHERE session_id IN (SELECT session_id FROM sessions WHERE expires_at <= ?)",
-      )
-      .bind(nowMs),
-    db
-      .prepare(
-        "DELETE FROM flake_counters WHERE session_id IN (SELECT session_id FROM sessions WHERE expires_at <= ?)",
-      )
-      .bind(nowMs),
-    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(nowMs),
-  ]);
+  for (const sid of ids) {
+    const counts = await getSessionRowCounts(db, sid);
+    const neededRows = ROW_COST.budgetUpdate + calcSessionClearRows(counts);
+    if (neededRows > maxRunRows || reservedRows + neededRows > maxRunRows) {
+      stoppedOnBudget = true;
+      break;
+    }
 
-  return rows.length;
+    const reservation = await reserveRows(db, cfg, neededRows);
+    if (!reservation.allowed) {
+      stoppedOnBudget = true;
+      break;
+    }
+
+    await clearSessionData(db, sid);
+    purgedSessions += 1;
+    reservedRows += neededRows;
+  }
+
+  return { purgedSessions, reservedRows, stoppedOnBudget };
 }
 
 export interface ListTasksFilter {
@@ -221,8 +279,12 @@ export async function listTasks(
     params.push(filter.priority);
   }
   if (filter.q) {
-    clauses.push("(LOWER(title) LIKE ? OR LOWER(description) LIKE ?)");
-    const pattern = `%${filter.q.toLowerCase()}%`;
+    clauses.push("(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(description) LIKE ? ESCAPE '\\')");
+    const escaped = filter.q
+      .slice(0, 100)
+      .toLowerCase()
+      .replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
     params.push(pattern, pattern);
   }
 
@@ -447,32 +509,53 @@ export async function nextFlakeCount(db: D1Database, sessionId: string): Promise
 }
 
 /**
- * Increments the UTC-day request counter for the soft daily quota guard.
+ * Deletes stale daily_budget (and legacy daily_usage) rows from prior UTC days under budget reservation.
  */
-export async function incrementDailyUsage(db: D1Database, utcDay: string): Promise<number> {
-  await db
-    .prepare(
-      `INSERT INTO daily_usage (utc_day, request_count) VALUES (?, 1)
-       ON CONFLICT(utc_day) DO UPDATE SET request_count = request_count + 1`,
-    )
-    .bind(utcDay)
-    .run();
-
-  const row = await db
-    .prepare("SELECT request_count FROM daily_usage WHERE utc_day = ?")
-    .bind(utcDay)
-    .first<{ request_count: number }>();
-
-  return row?.request_count ?? 1;
-}
-
-/**
- * Deletes stale daily_usage rows from prior UTC days.
- */
-export async function purgeOldDailyUsage(db: D1Database, currentUtcDay: string): Promise<number> {
-  const res = await db
-    .prepare("DELETE FROM daily_usage WHERE utc_day < ?")
+export async function purgeOldDailyBudgets(
+  db: D1Database,
+  cfg: BudgetConfig,
+  currentUtcDay: string,
+): Promise<number> {
+  const budgetCountRow = await db
+    .prepare("SELECT COUNT(*) AS cnt FROM daily_budget WHERE day < ?")
     .bind(currentUtcDay)
-    .run();
-  return res.meta?.changes ?? 0;
+    .first<{ cnt: number }>();
+  const staleBudgetRows = budgetCountRow?.cnt ?? 0;
+
+  let staleUsageRows = 0;
+  let hasLegacyTable = false;
+  try {
+    const usageCountRow = await db
+      .prepare("SELECT COUNT(*) AS cnt FROM daily_usage WHERE utc_day < ?")
+      .bind(currentUtcDay)
+      .first<{ cnt: number }>();
+    staleUsageRows = usageCountRow?.cnt ?? 0;
+    hasLegacyTable = true;
+  } catch {
+    hasLegacyTable = false;
+  }
+
+  if (staleBudgetRows === 0 && staleUsageRows === 0) return 0;
+
+  // daily_budget is WITHOUT ROWID (1 row/entry); legacy daily_usage has PK autoindex (2 rows/entry)
+  const neededRows = ROW_COST.budgetUpdate + staleBudgetRows + staleUsageRows * 2;
+  const reservation = await reserveRows(db, cfg, neededRows);
+  if (!reservation.allowed) return 0;
+
+  let deleted = 0;
+  if (staleBudgetRows > 0) {
+    const res = await db
+      .prepare("DELETE FROM daily_budget WHERE day < ?")
+      .bind(currentUtcDay)
+      .run();
+    deleted += res.meta?.changes ?? 0;
+  }
+  if (hasLegacyTable && staleUsageRows > 0) {
+    const res = await db
+      .prepare("DELETE FROM daily_usage WHERE utc_day < ?")
+      .bind(currentUtcDay)
+      .run();
+    deleted += res.meta?.changes ?? 0;
+  }
+  return deleted;
 }

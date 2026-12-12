@@ -51,7 +51,7 @@ async function login(email, password) {
 const checks = [];
 function pass(label) {
   checks.push(label);
-  console.log(`PASS [${checks.length}/13]: ${label}`);
+  console.log(`PASS [${checks.length}/15]: ${label}`);
 }
 
 async function run() {
@@ -224,6 +224,56 @@ async function run() {
     "https://github.com/jon-salud/taskflow-api-sandbox",
   );
   pass("Polite soft daily-limit 429 returns Retry-After, reset timestamp, and Local Twin link");
+
+  // 14. Security headers, /docs CSP+SRI, validation bounds & LIKE escaping
+  assert.equal(aliceList.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(aliceList.headers.get("cache-control"), "no-store");
+  assert.equal(aliceList.headers.get("x-frame-options"), "DENY");
+
+  const docsRes = await req("/docs", { sessionId: undefined });
+  assert.equal(docsRes.status, 200);
+  assert.ok(docsRes.headers.get("content-security-policy")?.includes("https://cdn.jsdelivr.net"));
+  assert.ok(docsRes.text.includes('integrity="sha384-'), "Expected SRI integrity attribute on /docs");
+
+  const emptyPatch = await req("/api/v1/tasks/tsk_acme_1", {
+    method: "PATCH",
+    token: aliceToken,
+    sessionId: SESSION_A,
+    body: { unknownField: "ignored" },
+  });
+  assert.equal(emptyPatch.status, 400);
+  assert.equal(emptyPatch.json?.error?.code, "VALIDATION_ERROR");
+
+  const hugePage = await req("/api/v1/tasks?page=101", { token: aliceToken, sessionId: SESSION_A });
+  assert.equal(hugePage.status, 400);
+
+  const percentSearch = await req("/api/v1/tasks?q=%25", { token: aliceToken, sessionId: SESSION_A });
+  assert.equal(percentSearch.status, 200);
+  assert.equal(percentSearch.json.items.length, 0, "Wildcard % must be escaped in LIKE query");
+  pass("Security headers, /docs SRI+CSP, unknown-only PATCH 400, page cap, and LIKE escaping verified");
+
+  // 15. Per-session task cap (50 tasks including 3 seeded fixtures)
+  const capSession = `verify-cap-${Date.now()}`;
+  for (let i = 4; i <= 50; i++) {
+    const res = await req("/api/v1/tasks", {
+      method: "POST",
+      token: aliceToken,
+      sessionId: capSession,
+      body: { title: `Cap task ${i}` },
+    });
+    assert.equal(res.status, 201, `Expected 201 creating task #${i}, got ${res.status}`);
+  }
+  const overCap = await req("/api/v1/tasks", {
+    method: "POST",
+    token: aliceToken,
+    sessionId: capSession,
+    body: { title: "Cap task 51" },
+  });
+  assert.equal(overCap.status, 400);
+  assert.equal(overCap.json?.error?.code, "SESSION_LIMIT_REACHED");
+  const capReset = await req("/api/v1/sandbox/reset", { method: "POST", sessionId: capSession });
+  assert.equal(capReset.status, 200);
+  pass("Per-session 50-task limit enforced and reset cleanly");
 
   console.log(`\nAll ${checks.length} sandbox checks passed against ${BASE_URL}`);
 }

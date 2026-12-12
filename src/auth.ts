@@ -102,6 +102,7 @@ export async function authenticateDemoUser(
   email: string,
   password: string,
 ): Promise<AuthUser | null> {
+  if (email.length > 120 || password.length > 128) return null;
   const normalizedEmail = email.trim().toLowerCase();
   let matchedAccount: DemoAccount | null = null;
 
@@ -158,9 +159,17 @@ export async function verifyToken(token: string, secret: string): Promise<AuthUs
   if (parts.length !== 3) return null;
 
   const [headerPart, payloadPart, sigPart] = parts;
+  const headerBytes = fromBase64Url(headerPart);
   const sigBytes = fromBase64Url(sigPart);
   const payloadBytes = fromBase64Url(payloadPart);
-  if (!sigBytes || !payloadBytes) return null;
+  if (!headerBytes || !sigBytes || !payloadBytes) return null;
+
+  try {
+    const header = JSON.parse(decoder.decode(headerBytes)) as Record<string, unknown>;
+    if (header.alg !== "HS256") return null;
+  } catch {
+    return null;
+  }
 
   const key = await importHmacKey(secret);
   const validSig = await crypto.subtle.verify(
